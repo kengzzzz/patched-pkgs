@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with seventeen patches. Numbers carry over from earlier
+Hyprland 0.57.2 with eighteen patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -237,6 +237,21 @@ second. Closing runs backwards. Layers without blur and windows fade as
 before. Layer popups that close on their own still fade the old way.
 
 Drop it when upstream fades a blurred layer's blur ahead of its pixels.
+
+## 0020: show new outputs to sandboxed clients
+
+Hyprland hides privileged globals from sandboxed (security-context) clients
+but lets outputs through. It found outputs by looking them up in its output
+list. A new output's global is announced before it is added to that list, so
+the filter hid it. A sandboxed client never saw an output added after it
+connected, such as a monitor that came back after a power cycle. An Xwayland
+server behind a sandboxed socket was left with no monitors, and some X11
+clients could no longer open windows.
+
+The patch recognizes outputs by their interface.
+
+Drop it when upstream shows sandboxed clients the outputs added after they
+connect.
 
 ## Diagnostics
 

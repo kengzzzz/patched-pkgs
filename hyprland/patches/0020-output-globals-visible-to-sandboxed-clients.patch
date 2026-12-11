@@ -1,0 +1,19 @@
+diff --git a/src/managers/ProtocolManager.cpp b/src/managers/ProtocolManager.cpp
+index fc202e0..87c288a 100644
+--- a/src/managers/ProtocolManager.cpp
++++ b/src/managers/ProtocolManager.cpp
+@@ -352,10 +352,10 @@ bool CProtocolManager::isGlobalPrivileged(const wl_global* global) {
+     if (!global)
+         return false;
+ 
+-    for (auto& [k, v] : PROTO::outputs) {
+-        if (global == v->getGlobal())
+-            return false;
+-    }
++    // match outputs by interface: wl_global_create filters a new output's global
++    // before it is in PROTO::outputs, so sandboxed clients would never see it
++    if (wl_global_get_interface(global) == &wl_output_interface)
++        return false;
+ 
+     // this is a static whitelist of allowed protocols,
+     // outputs are dynamic so we checked them above

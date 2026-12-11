@@ -6,7 +6,7 @@ installs a package or changes the running system.
 
 | Package | Patches |
 | --- | --- |
-| [hyprland](hyprland/README.md) | Direct scanout and tearing for Wine and fullscreen games, HDR metadata, OSDs over fullscreen windows, SDR screenshots of HDR frames, commit queue crash, session lock replacement, layer fade blur |
+| [hyprland](hyprland/README.md) | Direct scanout and tearing for Wine and fullscreen games, HDR metadata, OSDs over fullscreen windows, SDR screenshots of HDR frames, commit queue crash, session lock replacement, layer fade blur, new outputs for sandboxed clients |
 | [aquamarine](aquamarine/README.md) | Tearing with direct scanout, format and HDR changes without a modeset, buffer age, outputs left on at exit, no HDR infoframe in SDR |
 | [egl-wayland2](egl-wayland2/README.md) | `wl_buffer.release` leak with explicit sync |
 | [freerdp](freerdp/README.md) | No blocking security key box in SDL3, no FIDO2 PIN when UV is not required |
