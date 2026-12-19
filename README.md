@@ -8,7 +8,6 @@ installs a package or changes the running system.
 | --- | --- |
 | [hyprland](hyprland/README.md) | Direct scanout and tearing for Wine and fullscreen games, HDR metadata, OSDs over fullscreen windows, SDR screenshots of HDR frames, commit queue crash, session lock replacement, layer fade blur, new outputs for sandboxed clients |
 | [aquamarine](aquamarine/README.md) | Tearing with direct scanout, format and HDR changes without a modeset, buffer age, outputs left on at exit, no HDR infoframe in SDR |
-| [egl-wayland2](egl-wayland2/README.md) | `wl_buffer.release` leak with explicit sync |
 | [freerdp](freerdp/README.md) | No blocking security key box in SDL3, no FIDO2 PIN when UV is not required |
 | [btop](btop/README.md) | Crash and blank screen with the CPU box hidden, extra CPU samples on process keys |
 
@@ -64,12 +63,12 @@ packages run only on Zen 5. On another CPU, makepkg skips `check()`.
 
 ## Releases
 
-`.github/workflows/release.yml` builds aquamarine, egl-wayland2, hyprland,
-freerdp and btop after a push to main or by hand. It builds a package only
-when no release `<package>-<PKGVER>-<PKGREL>` exists, and never replaces a
-release. Each release has a `.tar` with `package.env` and
-`dist/<PKGVER>-<PKGREL>/`, and its `.sha256`. Check `ABI_PACKAGES` and
-dependencies on the system that installs it.
+`.github/workflows/release.yml` builds aquamarine, hyprland, freerdp and btop
+after a push to main or by hand. It builds a package only when no release
+`<package>-<PKGVER>-<PKGREL>` exists, and never replaces a release. Each
+release has a `.tar` with `package.env` and `dist/<PKGVER>-<PKGREL>/`, and its
+`.sha256`. Check `ABI_PACKAGES` and dependencies on the system that installs
+it.
 
 `.github/workflows/drift.yml` runs daily. It fails when a release no longer
 fits the CachyOS znver4 and Arch repositories. Update `package.env`, bump
@@ -106,6 +105,5 @@ restore the older version from git, bump `PKGREL` and build again.
 ## License
 
 The build script, Dockerfiles and docs are under [0BSD](LICENSE). Each patch
-follows its upstream license: Hyprland and aquamarine BSD-3-Clause,
-egl-wayland2, FreeRDP and btop Apache-2.0. The PKGBUILDs are adapted from Arch
-Linux packaging, 0BSD.
+follows its upstream license: Hyprland and aquamarine BSD-3-Clause, FreeRDP
+and btop Apache-2.0. The PKGBUILDs are adapted from Arch Linux packaging, 0BSD.

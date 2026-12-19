@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  PACKAGES: aquamarine egl-wayland2 hyprland freerdp btop
+  PACKAGES: aquamarine hyprland freerdp btop
 
 defaults:
   run:
