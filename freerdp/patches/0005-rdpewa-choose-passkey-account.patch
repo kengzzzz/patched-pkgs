@@ -1,0 +1,324 @@
+diff --git a/channels/rdpewa/client/rdpewa_fido.c b/channels/rdpewa/client/rdpewa_fido.c
+index 6e932339b..e65a55f0e 100644
+--- a/channels/rdpewa/client/rdpewa_fido.c
++++ b/channels/rdpewa/client/rdpewa_fido.c
+@@ -113,17 +113,17 @@ static bool rdpewa_fido_map_add(cbor_item_t* map, cbor_item_t* key, cbor_item_t*
+ }
+ 
+ /* credWithHmacSecretArray: [{1: credential id, 2: {"first": output, "second": output}}] */
+-static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t saltLen,
+-                                             unsigned char** out)
++static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t idx,
++                                             size_t saltLen, unsigned char** out)
+ {
+-	const unsigned char* secret = fido_assert_hmac_secret_ptr(assert, 0);
+-	const size_t len = fido_assert_hmac_secret_len(assert, 0);
++	const unsigned char* secret = fido_assert_hmac_secret_ptr(assert, idx);
++	const size_t len = fido_assert_hmac_secret_len(assert, idx);
+ 	size_t outLen = 0;
+ 
+ 	*out = nullptr;
+ 	/* WebAuthn PRF must be the hmac-secret output with user verification */
+-	if (!secret || (len != saltLen) || (fido_assert_id_len(assert, 0) == 0) ||
+-	    ((fido_assert_flags(assert, 0) & CTAP_AUTHDATA_USER_VERIFIED) == 0))
++	if (!secret || (len != saltLen) || (fido_assert_id_len(assert, idx) == 0) ||
++	    ((fido_assert_flags(assert, idx) & CTAP_AUTHDATA_USER_VERIFIED) == 0))
+ 		return 0;
+ 
+ 	cbor_item_t* array = cbor_new_definite_array(1);
+@@ -136,8 +136,8 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
+ 		ok = rdpewa_fido_map_add(outputs, cbor_build_string("second"),
+ 		                         cbor_build_bytestring(&secret[32], 32));
+ 	ok = ok && rdpewa_fido_map_add(entry, cbor_build_uint8(1),
+-	                               cbor_build_bytestring(fido_assert_id_ptr(assert, 0),
+-	                                                     fido_assert_id_len(assert, 0)));
++	                               cbor_build_bytestring(fido_assert_id_ptr(assert, idx),
++	                                                     fido_assert_id_len(assert, idx)));
+ 	ok = ok && rdpewa_fido_map_add(entry, cbor_build_uint8(2), cbor_incref(outputs));
+ 	ok = ok && cbor_array_push(array, entry);
+ 	if (ok)
+@@ -155,6 +155,62 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
+ 	return outLen;
+ }
+ 
++static char* rdpewa_fido_account_label(const fido_assert_t* assert, size_t idx)
++{
++	const char* name = nullptr;
++	if (fido_assert_flags(assert, idx) & CTAP_AUTHDATA_USER_VERIFIED)
++	{
++		name = fido_assert_user_name(assert, idx);
++		if (!name || !*name)
++			name = fido_assert_user_display_name(assert, idx);
++	}
++	if (name && *name)
++		return _strdup(name);
++
++	char* label = nullptr;
++	size_t len = 0;
++	(void)winpr_asprintf(&label, &len, "Account %" PRIuz, idx + 1);
++	return label;
++}
++
++/* Windows cannot send authenticatorGetNextAssertion over rdpewa, so the client picks the account */
++static bool rdpewa_fido_choose_assertion(rdpContext* context, const fido_assert_t* assert,
++                                         size_t* idx)
++{
++	const size_t count = fido_assert_count(assert);
++	freerdp* instance = context->instance;
++
++	*idx = 0;
++	if ((count < 2) || !instance || !instance->ChooseFidoCredential)
++		return true;
++
++	char** labels = (char**)calloc(count, sizeof(*labels));
++	if (!labels)
++		return false;
++
++	bool rc = true;
++	for (size_t i = 0; rc && (i < count); i++)
++	{
++		labels[i] = rdpewa_fido_account_label(assert, i);
++		rc = labels[i] != nullptr;
++	}
++
++	size_t choice = 0;
++	rc = rc &&
++	     instance->ChooseFidoCredential(instance, fido_assert_rp_id(assert),
++	                                    (const char* const*)labels, count, &choice) &&
++	     (choice < count);
++	if (rc)
++		*idx = choice;
++	WLog_DBG(TAG, "GetAssertion: %" PRIuz " credentials, %s %" PRIuz, count,
++	         rc ? "chose" : "no choice", choice);
++
++	for (size_t i = 0; i < count; i++)
++		free(labels[i]);
++	free((void*)labels);
++	return rc;
++}
++
+ static DWORD WINAPI rdpewa_fido_makecred_thread(LPVOID arg)
+ {
+ 	RDPEWA_FIDO_ASYNC* a = (RDPEWA_FIDO_ASYNC*)arg;
+@@ -848,6 +904,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 	wStream* ret = nullptr;
+ 	bool up = true;
+ 	bool uv = false;
++	bool allowList = false;
+ 
+ 	WINPR_ASSERT(ctapData);
+ 
+@@ -918,6 +975,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 									fido_assert_allow_cred(
+ 									    assert, cbor_bytestring_handle(cdPairs[m].value),
+ 									    cbor_bytestring_length(cdPairs[m].value));
++									allowList = true;
+ 								}
+ 							}
+ 						}
+@@ -1087,22 +1145,29 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 		goto out;
+ 	}
+ 
++	size_t idx = 0;
++	if (up && !allowList && !rdpewa_fido_choose_assertion(context, assert, &idx))
++	{
++		ret = rdpewa_cbor_encode_webauthn_response(E_FAIL, 0x01, nullptr, 0, &devInfo);
++		goto out;
++	}
++
+ 	/* Encode CTAP assertion response as CBOR map with integer keys per FIDO CTAP section 6.2 */
+ 	size_t nkeys = 3; /* credential(1) + authData(2) + signature(3) */
+-	if (fido_assert_user_id_len(assert, 0) > 0)
++	if (fido_assert_user_id_len(assert, idx) > 0)
+ 		nkeys = 4; /* + user(4) */
+ 	cbor_item_t* respMap = cbor_new_definite_map(nkeys);
+ 	if (!respMap)
+ 		goto out;
+ 
+ 	/* key 1: credential {id, type} */
+-	if (fido_assert_id_len(assert, 0) > 0)
++	if (fido_assert_id_len(assert, idx) > 0)
+ 	{
+ 		cbor_item_t* credKey = cbor_build_uint8(1);
+ 		cbor_item_t* credMap = cbor_new_definite_map(2);
+ 		cbor_item_t* cidKey = cbor_build_string("id");
+ 		cbor_item_t* cidVal =
+-		    cbor_build_bytestring(fido_assert_id_ptr(assert, 0), fido_assert_id_len(assert, 0));
++		    cbor_build_bytestring(fido_assert_id_ptr(assert, idx), fido_assert_id_len(assert, idx));
+ 		cbor_item_t* ctypeKey = cbor_build_string("type");
+ 		cbor_item_t* ctypeVal = cbor_build_string("public-key");
+ 
+@@ -1130,8 +1195,8 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 
+ 	/* key 2: authData (raw) */
+ 	cbor_item_t* adKey = cbor_build_uint8(2);
+-	cbor_item_t* adVal = cbor_build_bytestring(fido_assert_authdata_raw_ptr(assert, 0),
+-	                                           fido_assert_authdata_raw_len(assert, 0));
++	cbor_item_t* adVal = cbor_build_bytestring(fido_assert_authdata_raw_ptr(assert, idx),
++	                                           fido_assert_authdata_raw_len(assert, idx));
+ 	if (!cbor_map_add(respMap, (struct cbor_pair){ .key = adKey, .value = adVal }))
+ 	{
+ 		cbor_decref(&adKey);
+@@ -1145,7 +1210,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 	/* key 3: signature */
+ 	cbor_item_t* sigKey = cbor_build_uint8(3);
+ 	cbor_item_t* sigVal =
+-	    cbor_build_bytestring(fido_assert_sig_ptr(assert, 0), fido_assert_sig_len(assert, 0));
++	    cbor_build_bytestring(fido_assert_sig_ptr(assert, idx), fido_assert_sig_len(assert, idx));
+ 	if (!cbor_map_add(respMap, (struct cbor_pair){ .key = sigKey, .value = sigVal }))
+ 	{
+ 		cbor_decref(&sigKey);
+@@ -1157,13 +1222,13 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 	cbor_decref(&sigVal);
+ 
+ 	/* key 4: user -- id only */
+-	if (fido_assert_user_id_len(assert, 0) > 0)
++	if (fido_assert_user_id_len(assert, idx) > 0)
+ 	{
+ 		cbor_item_t* uKey = cbor_build_uint8(4);
+ 		cbor_item_t* uMap = cbor_new_definite_map(1);
+ 		cbor_item_t* uidKey = cbor_build_string("id");
+-		cbor_item_t* uidVal = cbor_build_bytestring(fido_assert_user_id_ptr(assert, 0),
+-		                                            fido_assert_user_id_len(assert, 0));
++		cbor_item_t* uidVal = cbor_build_bytestring(fido_assert_user_id_ptr(assert, idx),
++		                                            fido_assert_user_id_len(assert, idx));
+ 
+ 		if (!cbor_map_add(uMap, (struct cbor_pair){ .key = uidKey, .value = uidVal }))
+ 		{
+@@ -1200,10 +1265,10 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+ 	if (hmacSecret)
+ 	{
+ 		devInfo.credWithHmacSecretLen =
+-		    rdpewa_fido_encode_hmac_secret(assert, hmacSaltLen, &hmacBuf);
++		    rdpewa_fido_encode_hmac_secret(assert, idx, hmacSaltLen, &hmacBuf);
+ 		devInfo.credWithHmacSecret = hmacBuf;
+ 		WLog_DBG(TAG, "hmac-secret: %" PRIuz " output bytes, flags 0x%02" PRIx8 ", %s",
+-		         fido_assert_hmac_secret_len(assert, 0), fido_assert_flags(assert, 0),
++		         fido_assert_hmac_secret_len(assert, idx), fido_assert_flags(assert, idx),
+ 		         hmacBuf ? "returned" : "not returned");
+ 	}
+ 
+diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
+index f9c1aa87c..b4b53eba3 100644
+--- a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
++++ b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
+@@ -17,6 +17,7 @@
+  * limitations under the License.
+  */
+ 
++#include <memory>
+ #include <vector>
+ #include <string>
+ #include <cassert>
+@@ -227,6 +228,47 @@ BOOL sdl_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list, DWOR
+ 	return res;
+ }
+ 
++BOOL sdl_choose_fido_credential(freerdp* instance, const char* rpId, const char* const* accounts,
++                                size_t count, size_t* choice)
++{
++	WINPR_ASSERT(instance);
++	WINPR_ASSERT(accounts);
++	WINPR_ASSERT(choice);
++
++	if (count > INT32_MAX)
++		return FALSE;
++
++	struct Request
++	{
++		std::string title;
++		std::vector<std::string> labels;
++		std::vector<const char*> list;
++	};
++	auto req = std::make_unique<Request>();
++	req->title = std::string("Select a passkey for ") + (rpId ? rpId : "this site");
++	req->labels.assign(accounts, accounts + count);
++	for (const auto& label : req->labels)
++		req->list.push_back(label.c_str());
++
++	SDL_FlushEvent(SDL_EVENT_USER_SCARD_RESULT);
++	if (!sdl_push_user_event(SDL_EVENT_USER_SCARD_DIALOG, req->title.c_str(), req->list.data(),
++	                         static_cast<Sint32>(count)))
++		return FALSE;
++
++	SDL_Event event = {};
++	if (!sdl_wait_for_result(instance->context, SDL_EVENT_USER_SCARD_RESULT, &event))
++	{
++		/* On disconnect the dialog may still read the strings, so keep them */
++		(void)req.release();
++		return FALSE;
++	}
++
++	if (event.user.code < 0)
++		return FALSE;
++	*choice = static_cast<size_t>(event.user.code);
++	return TRUE;
++}
++
+ SSIZE_T sdl_retry_dialog(freerdp* instance, const char* what, size_t current,
+                          [[maybe_unused]] void* userarg)
+ {
+diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.hpp b/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
+index 627b36934..ff512275b 100644
+--- a/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
++++ b/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
+@@ -30,6 +30,10 @@
+ [[nodiscard]] BOOL sdl_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list,
+                                         DWORD count, DWORD* choice, BOOL gateway);
+ 
++[[nodiscard]] BOOL sdl_choose_fido_credential(freerdp* instance, const char* rpId,
++                                              const char* const* accounts, size_t count,
++                                              size_t* choice);
++
+ [[nodiscard]] SSIZE_T sdl_retry_dialog(freerdp* instance, const char* what, size_t current,
+                                        void* userarg);
+ 
+diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
+index 0c55ecbf1..406775379 100644
+--- a/client/SDL/SDL3/sdl_context.cpp
++++ b/client/SDL/SDL3/sdl_context.cpp
+@@ -60,6 +60,7 @@ SdlContext::SdlContext(rdpContext* context)
+ 	instance->LogonErrorInfo = sdl_logon_error_info;
+ 	instance->PresentGatewayMessage = sdl_present_gateway_message;
+ 	instance->ChooseSmartcard = sdl_choose_smartcard;
++	instance->ChooseFidoCredential = sdl_choose_fido_credential;
+ 	instance->RetryDialog = sdl_retry_dialog;
+ 	instance->GetAccessToken = client_failsafe_get_access_token;
+ 
+diff --git a/include/freerdp/freerdp.h b/include/freerdp/freerdp.h
+index cf6d349d9..3f85aed92 100644
+--- a/include/freerdp/freerdp.h
++++ b/include/freerdp/freerdp.h
+@@ -207,6 +207,20 @@ extern "C"
+ 	typedef SSIZE_T (*pRetryDialog)(freerdp* instance, const char* what, size_t current,
+ 	                                void* userarg);
+ 
++	/** @brief Callback to choose one of several FIDO2 credentials for a relying party
++	 *
++	 *  @param instance The instance the request is for
++	 *  @param rpId The relying party ID
++	 *  @param accounts One label per credential
++	 *  @param count The number of labels
++	 *  @param choice Set to the index of the chosen credential
++	 *
++	 *  @return \b FALSE if the selection was aborted, \b TRUE if a credential was chosen
++	 */
++	typedef BOOL (*pChooseFidoCredential)(freerdp* instance, const char* rpId,
++	                                      const char* const* accounts, size_t count,
++	                                      size_t* choice);
++
+ 	/** @brief Callback used if user interaction is required to accept
+ 	 *         an unknown certificate.
+ 	 *
+@@ -614,7 +628,9 @@ owned by rdpRdp */
+ 		WINPR_ATTR_NODISCARD ALIGN64 pRetryDialog
+ 		    RetryDialog;                  /* (offset 72) Callback for displaying a dialog in case of
+ 		                something needs a retry */
+-		UINT64 paddingE[80 - 73];         /* 73 */
++		UINT64 paddingE[79 - 73];         /* 73 */
++		WINPR_ATTR_NODISCARD ALIGN64 pChooseFidoCredential
++		    ChooseFidoCredential; /* (offset 79) Callback for choosing a FIDO2 credential */
+ 	};
+ 
+ 	struct rdp_channel_handles

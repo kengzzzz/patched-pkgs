@@ -8,7 +8,7 @@ installs a package or changes the running system.
 | --- | --- |
 | [hyprland](hyprland/README.md) | Direct scanout and tearing for Wine and fullscreen games, HDR metadata, OSDs over fullscreen windows, SDR screenshots of HDR frames, commit queue crash, session lock replacement, layer fade blur, new outputs for sandboxed clients |
 | [aquamarine](aquamarine/README.md) | Tearing with direct scanout, format and HDR changes without a modeset, buffer age, outputs left on at exit, no HDR infoframe in SDR |
-| [freerdp](freerdp/README.md) | No blocking security key box in SDL3, no FIDO2 PIN when UV is not required, WebAuthn PRF for passkey unlock |
+| [freerdp](freerdp/README.md) | No blocking security key box in SDL3, no FIDO2 PIN when UV is not required, WebAuthn PRF for passkey unlock, account choice for passkey login |
 | [btop](btop/README.md) | Crash and blank screen with the CPU box hidden, extra CPU samples on process keys |
 
 ## Layout
