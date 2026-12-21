@@ -1,7 +1,7 @@
 # freerdp
 
 FreeRDP 3.33.1 built like Arch's `2:3.33.1-2`, with four patches for WebAuthn
-redirection and one build fix.
+redirection, one keyboard fix and one build fix.
 
 ## 0001: no blocking "Touch the security key" box in the SDL3 client
 
@@ -81,6 +81,20 @@ from the chosen account. Details:
 - Clients without the callback keep the first account.
 
 Drop it once upstream rdpewa lets the user choose between several credentials.
+
+## 0006: no stuck modifier after closing with a shortcut
+
+A compositor shortcut like Super+Q sends Super to the session, then closes the
+window. The SDL3 client stopped the session at once and never sent the
+release. Windows kept Super down, so the next connection to that session
+started with it held, and L locked the remote machine.
+
+The patch sends a release for each held Ctrl, Shift, Alt and Super key before
+the client stops the session. This covers a window close, a quit signal and
+the disconnect hotkey.
+
+Drop it once the upstream SDL3 client releases held keys before it
+disconnects.
 
 ## Rollback
 
