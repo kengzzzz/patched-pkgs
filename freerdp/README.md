@@ -1,7 +1,7 @@
 # freerdp
 
-FreeRDP 3.33.1 built like Arch's `2:3.33.1-2`, with two patches for WebAuthn
-redirection.
+FreeRDP 3.33.1 built like Arch's `2:3.33.1-2`, with three patches for WebAuthn
+redirection and one build fix.
 
 ## 0001: no blocking "Touch the security key" box in the SDL3 client
 
@@ -32,6 +32,35 @@ with credProtect, the patch asks for the PIN and tries again. MakeCredential
 is unchanged.
 
 Drop it once upstream uses the request flags to decide on the PIN.
+
+## 0003: WebAuthn PRF for passkey unlock
+
+FreeRDP ignored the hmac-secret salts Windows sends with a GetAssertion, so
+WebAuthn PRF never worked over RDP. Password manager "unlock with passkey"
+failed with no PRF result.
+
+Windows sends the salts already hashed in `hmacSecretSaltValues` and expects
+the outputs in `deviceInfo.credWithHmacSecretArray` (MS-RDPEWA 2.2.1 and
+2.2.2.1). The patch passes the global salt to libfido2's hmac-secret
+extension and returns the output. Details:
+
+- Only keys that list hmac-secret get the salt, and only when the request
+  asks for user presence.
+- PRF needs user verification, so a request with a salt always asks for the
+  PIN. 0002 does not skip it.
+- The output goes back only when the assertion has the UV flag, a
+  credential ID and an output as long as the salt.
+- Per credential salts (`evalByCredential`) are not supported. Such a
+  request gets no PRF, so a wrong salt never gives a wrong key.
+- The TRACE dump of the reply is skipped when it holds a PRF output.
+
+Drop it once upstream rdpewa handles `hmacSecretSaltValues`.
+
+## 0004: build with SDL 3.4.22
+
+3.33.1 expects four SDL events in SDL 3.4.22 that the release does not have,
+so the SDL3 client fails to compile. This is upstream commit afaa5ee40. Drop
+it with the next FreeRDP release.
 
 ## Rollback
 
