@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with eighteen patches. Numbers carry over from earlier
+Hyprland 0.57.2 with twenty-one patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -252,6 +252,58 @@ The patch recognizes outputs by their interface.
 
 Drop it when upstream shows sandboxed clients the outputs added after they
 connect.
+
+## 0021: end a fifo wait without the fifo object
+
+A buffer sent through `wp_fifo_v1` can wait until the last one was shown.
+Hyprland keeps that wait on the surface, but ends it only through the
+surface's fifo object. Vulkan drivers replace the object with the swapchain.
+When the last buffer was shown in between, the next one waited until something
+else drew on that monitor. A panel that changed its size kept its old picture
+for seconds. A buffer that already waited when the object went away was never
+shown unless the client made a new object.
+
+The patch ends the wait for every surface that had a fifo object, so the wait
+lasts one frame as the protocol says.
+
+Drop it when upstream's `CFifoProtocol::onMonitorPresent` no longer goes
+through the fifo objects.
+
+## 0022: don't stretch a layer that waits for its larger buffer
+
+When a layer asks for a larger size, Hyprland resizes its box at once and
+stretched the old buffer over it until the client drew a larger one. The last
+row of a panel was repeated over the new area for a frame or two.
+
+The patch draws the smaller buffer at its own size and at the layer's anchor
+until the larger one arrives. It does this only for a width or height the
+client asked for. A layer that fills the space between two edges is stretched
+as before, and a layer that gets smaller still squashes its old buffer.
+
+Popups and pointer positions follow the new box at once. For a layer that
+isn't anchored to the top left, they are off by the difference for that frame.
+If the client sends one more buffer of the old size after it asked for the
+larger one, that buffer jumps to the top left of the new box, as before.
+
+Drop it when upstream draws a layer's buffer at its own size.
+
+## 0023: keep windows from taking an exclusive layer's keyboard
+
+A layer with exclusive keyboard focus, such as a password prompt, keeps the
+keyboard from every window. Hyprland missed one case. When it looked again at
+what is under the pointer, for example after an unlock, the window that was
+focused last got the keyboard anyway. Keys meant for the prompt went to that
+window.
+
+The patch refuses that window like the others. Hyprland's own dialogs still
+get the keyboard. After an unlock the layer has to ask for the keyboard again.
+Until then no window gets the keys.
+
+One path is left. A window's own menu can still be opened beside the layer. When
+it closes, that window has the keyboard until the pointer moves onto the layer.
+
+Drop it when `CInputManager::mouseMoveUnified` checks
+`m_exclusiveKeyboardLSes` before it calls `rawSurfaceFocus` for a window.
 
 ## Diagnostics
 

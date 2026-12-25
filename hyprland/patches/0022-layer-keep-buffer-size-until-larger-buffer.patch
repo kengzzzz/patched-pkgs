@@ -1,0 +1,31 @@
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index 18e044e8c..ebc3b4fe5 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -1039,8 +1039,24 @@ void IHyprRenderer::renderLayer(CRenderContext& ctx, PHLLS pLayer, PHLMONITOR pM
+ 
+     TRACY_GPU_ZONE("RenderLayer");
+ 
+-    const auto                       REALPOS = pLayer->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+-    const auto                       REALSIZ = pLayer->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++    auto REALPOS = pLayer->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++    auto REALSIZ = pLayer->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++
++    // A layer that asks for a larger size gets the box before it has a buffer for it. Until then, draw the old buffer at its own size and at the layer's anchor.
++    if (!popups) {
++        const auto& STATE    = pLayer->m_layerSurface->m_current;
++        const auto  SURFSIZE = pLayer->wlSurface()->resource()->m_current.size;
++        const auto  KEEPSIZE = [&STATE](double& pos, double& size, double surface, double wanted, uint32_t start, uint32_t end) {
++            if (surface >= std::min(wanted, size))
++                return;
++
++            const bool START = STATE.anchor & start, END = STATE.anchor & end;
++            pos += (size - surface) * (START == END ? 0.5 : END ? 1.0 : 0.0);
++            size = surface;
++        };
++        KEEPSIZE(REALPOS.x, REALSIZ.x, SURFSIZE.x, STATE.desiredSize.x, ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
++        KEEPSIZE(REALPOS.y, REALSIZ.y, SURFSIZE.y, STATE.desiredSize.y, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
++    }
+ 
+     CSurfacePassElement::SRenderData renderdata = {pMonitor, time, REALPOS};
+     // The fadeout applies the fade to the snapshot, so the snapshot holds the layer unfaded.

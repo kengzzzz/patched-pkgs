@@ -1,0 +1,87 @@
+diff --git a/src/protocols/Fifo.cpp b/src/protocols/Fifo.cpp
+index dfda0efc8..7cba35654 100644
+--- a/src/protocols/Fifo.cpp
++++ b/src/protocols/Fifo.cpp
+@@ -124,11 +124,6 @@ bool CFifoResource::good() {
+     return m_resource->resource();
+ }
+ 
+-void CFifoResource::presented() {
+-    m_surface->m_current.waitingOnPresentation = false;
+-    m_surface->m_stateQueue.unlockFirst(LOCK_REASON_FIFO);
+-}
+-
+ bool CFifoResource::checkMonitors() {
+     bool allowFifo = false;
+     if (m_surface->m_enteredOutputs.empty() && m_surface->m_hlSurface) {
+@@ -193,6 +188,8 @@ CFifoManagerResource::CFifoManagerResource(UP<CWpFifoManagerV1>&& resource_) : m
+         }
+ 
+         surf->m_fifo = RESOURCE;
++        std::erase_if(PROTO::fifo->m_surfaces, [&surf](const auto& other) { return !other || other == surf; });
++        PROTO::fifo->m_surfaces.emplace_back(surf);
+         LOG(Log::DEBUG, "New fifo at {:x} for surface {:x}", (uintptr_t)RESOURCE.get(), (uintptr_t)surf.get());
+     });
+ }
+@@ -238,25 +235,31 @@ void CFifoProtocol::onMonitorPresent(PHLMONITOR m) {
+     if (m->m_tearingState.activelyTearing)
+         return; // fifo isnt locked on tearing.
+ 
+-    for (const auto& fifo : m_fifos) {
+-        if (!fifo->m_surface)
++    const auto PRESENTED = [](const auto& surface) {
++        surface->m_current.waitingOnPresentation = false;
++        surface->m_stateQueue.unlockFirst(LOCK_REASON_FIFO);
++    };
++
++    // The barrier belongs to the surface and outlives the fifo object. Drivers replace that object with the swapchain, and this present can fall in between.
++    for (const auto& surface : m_surfaces) {
++        if (!surface)
+             continue;
+ 
+-        if (!fifo->m_surface->m_mapped) {
+-            fifo->presented();
++        if (!surface->m_mapped) {
++            PRESENTED(surface);
+             continue;
+         }
+ 
+-        auto it = std::ranges::find_if(fifo->m_surface->m_enteredOutputs, [m](auto& mon) { return mon == m; });
+-        if (it != fifo->m_surface->m_enteredOutputs.end()) {
+-            fifo->presented();
++        auto it = std::ranges::find_if(surface->m_enteredOutputs, [m](auto& mon) { return mon == m; });
++        if (it != surface->m_enteredOutputs.end()) {
++            PRESENTED(surface);
+             continue;
+         }
+ 
+-        if (fifo->m_surface->m_hlSurface) {
+-            auto box = fifo->m_surface->m_hlSurface->getSurfaceBoxGlobal();
++        if (surface->m_hlSurface) {
++            auto box = surface->m_hlSurface->getSurfaceBoxGlobal();
+             if (box && !box->intersection({m->m_position, m->m_size}).empty()) {
+-                fifo->presented();
++                PRESENTED(surface);
+                 continue;
+             }
+         }
+diff --git a/src/protocols/Fifo.hpp b/src/protocols/Fifo.hpp
+index cc0afd912..bc09bd58d 100644
+--- a/src/protocols/Fifo.hpp
++++ b/src/protocols/Fifo.hpp
+@@ -25,7 +25,6 @@ class CFifoResource {
+         CHyprSignalListener surfaceStateCommit;
+     } m_listeners;
+ 
+-    void presented();
+     bool checkMonitors();
+ 
+     friend class CFifoProtocol;
+@@ -58,6 +57,7 @@ class CFifoProtocol : public IWaylandProtocol {
+     //
+     std::vector<UP<CFifoManagerResource>> m_managers;
+     std::vector<UP<CFifoResource>>        m_fifos;
++    std::vector<WP<CWLSurfaceResource>>   m_surfaces; // every surface that had a fifo object
+ 
+     friend class CFifoManagerResource;
+     friend class CFifoResource;
