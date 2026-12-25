@@ -1,0 +1,95 @@
+diff --git a/src/managers/SeatManager.cpp b/src/managers/SeatManager.cpp
+index 8e91638..916c476 100644
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -12,6 +12,7 @@
+ #include "../devices/IKeyboard.hpp"
+ #include "../desktop/view/LayerSurface.hpp"
+ #include "../managers/input/InputManager.hpp"
++#include "../managers/eventLoop/EventLoopManager.hpp"
+ #include "../state/MonitorState.hpp"
+ #include "devices/IHID.hpp"
+ #include "managers/SessionLockManager.hpp"
+@@ -89,6 +90,9 @@ void CKeyboardEventHandlerStack::pruneHandlers() {
+ }
+ 
+ CSeatManager::CSeatManager() {
++    m_exclusiveLayerTimer = makeShared<CEventLoopTimer>(std::nullopt, [this](SP<CEventLoopTimer>, void*) { refocusExclusiveLayer(); }, nullptr);
++    g_pEventLoopManager->addTimer(m_exclusiveLayerTimer);
++
+     m_listeners.newSeatResource = PROTO::seat->m_events.newSeatResource.listen([this](const auto& resource) { onNewSeatResource(resource); });
+ }
+ 
+@@ -851,6 +855,11 @@ void CSeatManager::setGrab(SP<CSeatGrab> grab) {
+             }
+         }
+ 
++        // A grab moves the keyboard but not the focus state, and no window is focused while an exclusive layer is open, so the menu's window would keep the keyboard.
++        // The layer gets it back after a short wait, because a menu bar ends one grab right before it starts the next. A key press ends the wait.
++        if (!g_pInputManager->m_exclusiveKeyboardLSes.empty())
++            m_exclusiveLayerTimer->updateTimeout(std::chrono::milliseconds(50));
++
+         if (oldGrab->m_onEnd)
+             oldGrab->m_onEnd();
+     }
+@@ -863,6 +872,23 @@ void CSeatManager::setGrab(SP<CSeatGrab> grab) {
+     refocusGrab();
+ }
+ 
++void CSeatManager::refocusExclusiveLayer() {
++    m_exclusiveLayerTimer->updateTimeout(std::nullopt);
++
++    const auto& LAYERS   = g_pInputManager->m_exclusiveKeyboardLSes;
++    const auto  FOCUS    = Desktop::focusState()->surface();
++    const auto  KEYBOARD = m_state.keyboardFocus.lock();
++
++    if (LAYERS.empty() || m_seatGrab || (KEYBOARD && KEYBOARD == FOCUS))
++        return;
++
++    const auto IT    = std::ranges::find_if(LAYERS, [&FOCUS](const auto& ls) { return ls && ls->wlSurface()->resource() == FOCUS; });
++    const auto LAYER = IT == LAYERS.end() ? LAYERS.back().lock() : IT->lock();
++
++    if (LAYER)
++        Desktop::focusState()->rawSurfaceFocus(LAYER->wlSurface()->resource());
++}
++
+ void CSeatManager::resendEnterEvents() {
+     SP<CWLSurfaceResource> kb = m_state.keyboardFocus.lock();
+     SP<CWLSurfaceResource> pt = m_state.pointerFocus.lock();
+diff --git a/src/managers/SeatManager.hpp b/src/managers/SeatManager.hpp
+index b7a9e7e..d73b563 100644
+--- a/src/managers/SeatManager.hpp
++++ b/src/managers/SeatManager.hpp
+@@ -6,6 +6,7 @@
+ #include "../helpers/math/Math.hpp"
+ #include "../protocols/types/DataDevice.hpp"
+ #include "../devices/IKeyboard.hpp"
++#include "eventLoop/EventLoopTimer.hpp"
+ #include <vector>
+ 
+ constexpr size_t MAX_SERIAL_STORE_LEN = 100;
+@@ -160,6 +161,10 @@ class CSeatManager {
+     void          setGrab(SP<CSeatGrab> grab); // nullptr removes
+     SP<CSeatGrab> m_seatGrab;
+ 
++    // armed while a menu has just closed and an exclusive layer waits for the keyboard
++    SP<CEventLoopTimer> m_exclusiveLayerTimer;
++    void                refocusExclusiveLayer();
++
+   private:
+     struct SPointerButtonSerial {
+         uint32_t               serial = 0;
+diff --git a/src/managers/input/InputManager.cpp b/src/managers/input/InputManager.cpp
+index 95bdb45..ec5a438 100644
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -1703,6 +1703,9 @@ void CInputManager::onKeyboardKey(const IKeyboard::SKeyEvent& event, SP<IKeyboar
+     if (!pKeyboard->m_enabled || !pKeyboard->m_allowed)
+         return;
+ 
++    if (event.state == WL_KEYBOARD_KEY_STATE_PRESSED && g_pSeatManager->m_exclusiveLayerTimer->armed())
++        g_pSeatManager->refocusExclusiveLayer();
++
+     const bool           DISALLOWACTION = pKeyboard->isVirtual() && shouldIgnoreVirtualKeyboard(pKeyboard);
+ 
+     const auto           IME    = m_relay.m_inputMethod.lock();

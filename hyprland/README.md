@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with twenty-one patches. Numbers carry over from earlier
+Hyprland 0.57.2 with twenty-four patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -209,9 +209,9 @@ The patch refuses a new lock while the current one exists. A lock program
 restarted after a crash still takes over. A hung lock program must be killed
 first.
 
-This only matters with `allow_session_lock_restore` on. After the lock program
-dies, any program can still take the lock, and a program running as the user
-can kill the lock program.
+This only matters with `allow_session_lock_restore` on, which is the default
+with 0026. After the lock program dies, any program can still take the lock,
+and a program running as the user can kill the lock program.
 
 Drop it when upstream refuses a new session lock while the current lock's
 program runs.
@@ -299,11 +299,61 @@ The patch refuses that window like the others. Hyprland's own dialogs still
 get the keyboard. After an unlock the layer has to ask for the keyboard again.
 Until then no window gets the keys.
 
-One path is left. A window's own menu can still be opened beside the layer. When
-it closes, that window has the keyboard until the pointer moves onto the layer.
+A window's own menu can still be opened beside the layer. It has the keyboard
+while it is open, and 0024 gives the keyboard back when it closes.
 
 Drop it when `CInputManager::mouseMoveUnified` checks
 `m_exclusiveKeyboardLSes` before it calls `rawSurfaceFocus` for a window.
+
+## 0024: give the keyboard back to an exclusive layer after a menu
+
+A window's menu takes the keyboard while it is open, even beside a layer with
+exclusive keyboard focus such as a password prompt. When the menu closed, the
+keyboard stayed with the window. Keys meant for the prompt went to that window.
+
+The patch gives the keyboard back to the layer when the menu closes. It waits
+50 ms, because a menu bar closes one menu right before it opens the next. A key
+pressed in that time goes to the layer. With several exclusive layers, the one
+that had the keyboard gets it back. Without an exclusive layer nothing changes.
+
+An on-demand layer under the pointer still gets the keyboard when the menu
+closes, because Hyprland then refocuses what is under the pointer. If an app
+needs more than 50 ms for its next menu, the exclusive layer has the keyboard in
+between.
+
+Drop it when `CSeatManager::setGrab` gives the keyboard back to an exclusive
+layer when a grab ends.
+
+## 0025: hide the desktop while a new lock takes over
+
+When the lock program dies and a new one takes the lock, Hyprland drew the
+desktop again until the new lock had drawn its first frame, for up to
+`misc:lockdead_screen_delay`. A window that kept drawing was shown for a few
+frames.
+
+The patch remembers that the session was already locked. The desktop then stays
+black until the new lock draws. A first lock on an unlocked session shows the
+desktop until the lock draws, as before. `misc:session_lock_xray` still shows
+the desktop.
+
+Drop it when upstream hides the desktop while a new lock takes over a locked
+session.
+
+## 0026: let a new lock program take over a dead one by default
+
+After a crash while locked, Hyprland starts in safe mode and stays locked. Safe
+mode uses its own config, where `misc:allow_session_lock_restore` was off. The
+lock program was refused, and nobody could unlock at the screen.
+
+The patch changes the default to on. A config that sets the option keeps its
+value. 0017 still refuses a new lock while the current one exists.
+
+The cost is that any program of the user can take the lock after the lock
+program dies, or after a crashed Hyprland comes back locked, and can then
+unlock the session. Before, a config had to turn that on. Set the option to
+`false` to get the old behavior, except in safe mode.
+
+Drop it when upstream's safe mode accepts a new lock program.
 
 ## Diagnostics
 
