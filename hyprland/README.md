@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with twenty-four patches. Numbers carry over from earlier
+Hyprland 0.57.2 with twenty-six patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -354,6 +354,34 @@ unlock the session. Before, a config had to turn that on. Set the option to
 `false` to get the old behavior, except in safe mode.
 
 Drop it when upstream's safe mode accepts a new lock program.
+
+## 0027: restart Xwayland when it dies
+
+Hyprland starts a new Xwayland when the old one closes its window manager
+socket. It kept its own copy of Xwayland's end of that socket, so it never saw
+the close. After Xwayland died, `DISPLAY` still pointed at a socket that nobody
+answered, and X11 programs waited forever. NVIDIA's Vulkan driver opens the X
+display too, so Vulkan programs also hung.
+
+The patch closes the copies after the fork, which is the upstream change. The
+restart had never run before, so the patch also makes it safe. Windows unmap
+before they are destroyed, the window manager socket is closed only once, and
+an Xwayland that dies while it starts can't crash the cursor code.
+
+Drop it when a release includes the restart.
+
+## 0028: accept late binds of a removed output
+
+Hyprland destroyed the global of a removed output when the last program let go
+of it. A program that had not read the removal yet and bound it then got a
+fatal protocol error. A start without a monitor hit this every time, because
+Hyprland adds the output `FALLBACK` after 2 seconds and removes it at once. The
+session lock, the shell and Xwayland were killed.
+
+The patch keeps the global for at least 5 seconds after its removal, as wlroots
+does.
+
+Drop it when upstream waits before it destroys the global of a removed output.
 
 ## Diagnostics
 

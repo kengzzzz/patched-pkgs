@@ -1,0 +1,80 @@
+diff --git a/src/xwayland/Server.cpp b/src/xwayland/Server.cpp
+index 263cff1..c25502b 100644
+--- a/src/xwayland/Server.cpp
++++ b/src/xwayland/Server.cpp
+@@ -271,6 +271,11 @@ void CXWaylandServer::die() {
+     if (m_display < 0)
+         return;
+ 
++    if (m_idleSource) {
++        wl_event_source_remove(m_idleSource);
++        m_idleSource = nullptr;
++    }
++
+     if (m_xFDReadEvents[0]) {
+         wl_event_source_remove(m_xFDReadEvents[0]);
+         wl_event_source_remove(m_xFDReadEvents[1]);
+@@ -391,6 +396,10 @@ bool CXWaylandServer::start() {
+         _exit(0);
+     }
+ 
++    // Only XWayland should retain the child ends of these sockets.
++    m_waylandFDs[1].reset();
++    m_xwmFDs[1].reset();
++
+     return true;
+ }
+ 
+diff --git a/src/xwayland/XWM.cpp b/src/xwayland/XWM.cpp
+index 9f081e5..67de50d 100644
+--- a/src/xwayland/XWM.cpp
++++ b/src/xwayland/XWM.cpp
+@@ -876,6 +876,16 @@ int CXWM::onEvent(int fd, uint32_t mask) {
+         LOG(Log::CRIT, "XWayland has yeeten the xwm off?!");
+         // Attempt to create fresh instance
+         g_pEventLoopManager->doLater([]() {
++            if (!g_pXWayland || !g_pXWayland->m_wm)
++                return;
++
++            // The Wayland side of XWayland may still be alive here. A window has to unmap before it is destroyed.
++            const auto MAPPED = g_pXWayland->m_wm->m_mappedSurfaces;
++            for (auto const& surface : MAPPED) {
++                if (surface)
++                    surface->unmap();
++            }
++
+             g_pXWayland->m_wm.reset();
+             g_pXWayland->m_server.reset();
+             g_pXWayland = makeUnique<CXWayland>(true);
+@@ -1020,7 +1030,8 @@ void CXWM::getRenderFormat() {
+     m_renderFormatID = format->id;
+ }
+ 
+-CXWM::CXWM() : m_connection(makeUnique<CXCBConnection>(g_pXWayland->m_server->m_xwmFDs[0].get())) {
++// xcb closes the fd, so the server must not keep it
++CXWM::CXWM() : m_connection(makeUnique<CXCBConnection>(g_pXWayland->m_server->m_xwmFDs[0].take())) {
+ 
+     if (m_connection->hasError()) {
+         LOG(Log::ERR, "[xwm] Couldn't start, error {}", m_connection->hasError());
+@@ -1038,7 +1049,7 @@ CXWM::CXWM() : m_connection(makeUnique<CXCBConnection>(g_pXWayland->m_server->m_
+     xcb_screen_iterator_t screen_iterator = xcb_setup_roots_iterator(xcb_get_setup(getConnection()));
+     m_screen                              = screen_iterator.data;
+ 
+-    m_eventSource = wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, g_pXWayland->m_server->m_xwmFDs[0].get(), WL_EVENT_READABLE, ::onX11Event, nullptr);
++    m_eventSource = wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, xcb_get_file_descriptor(getConnection()), WL_EVENT_READABLE, ::onX11Event, nullptr);
+ 
+     gatherResources();
+     getVisual();
+diff --git a/src/xwayland/XWM.hpp b/src/xwayland/XWM.hpp
+index 83c9185..1701fb5 100644
+--- a/src/xwayland/XWM.hpp
++++ b/src/xwayland/XWM.hpp
+@@ -199,7 +199,7 @@ class CXWM {
+     xcb_colormap_t                            m_colormap;
+     uint32_t                                  m_cursorXID = 0;
+ 
+-    xcb_render_pictformat_t                   m_renderFormatID;
++    xcb_render_pictformat_t                   m_renderFormatID = 0;
+ 
+     std::vector<WP<CXWaylandSurfaceResource>> m_shellResources;
+     std::vector<SP<CXWaylandSurface>>         m_surfaces;
