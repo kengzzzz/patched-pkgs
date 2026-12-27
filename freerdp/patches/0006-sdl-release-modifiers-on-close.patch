@@ -1,8 +1,8 @@
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 406775379..af4c0ae33 100644
+index 0f97e514a..2a0e9af9a 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
-@@ -1973,8 +1973,13 @@ bool SdlContext::isConnected() const
+@@ -2164,8 +2164,13 @@ bool SdlContext::isConnected() const
  
  /* Stop requested by the user. Overwrite any earlier error with CONNECT_CANCELLED,
   * otherwise an auto reconnect ignores the stop. */
@@ -18,10 +18,10 @@ index 406775379..af4c0ae33 100644
  	return freerdp_abort_connect_context(context());
  }
 diff --git a/client/SDL/SDL3/sdl_context.hpp b/client/SDL/SDL3/sdl_context.hpp
-index 095afa468..a8e6d254d 100644
+index 511b6fe5c..47bb6a3a7 100644
 --- a/client/SDL/SDL3/sdl_context.hpp
 +++ b/client/SDL/SDL3/sdl_context.hpp
-@@ -64,7 +64,7 @@ class SdlContext
+@@ -70,7 +70,7 @@ class SdlContext
  
  	void setConnected(bool val);
  	[[nodiscard]] bool isConnected() const;
@@ -31,11 +31,11 @@ index 095afa468..a8e6d254d 100644
  
  	[[nodiscard]] bool resizeable() const;
 diff --git a/client/SDL/SDL3/sdl_input.cpp b/client/SDL/SDL3/sdl_input.cpp
-index 7be29cd0c..34b96d1e1 100644
+index fdba512d4..00331d0e3 100644
 --- a/client/SDL/SDL3/sdl_input.cpp
 +++ b/client/SDL/SDL3/sdl_input.cpp
-@@ -350,6 +350,20 @@ bool sdlInput::keyboard_focus_in()
- 	                                        static_cast<Sint32>(pos.x), static_cast<Sint32>(pos.y));
+@@ -361,6 +361,20 @@ bool sdlInput::keyboard_focus_in()
+ 	    "mouse move");
  }
  
 +bool sdlInput::keyboard_release_modifiers()
@@ -56,7 +56,7 @@ index 7be29cd0c..34b96d1e1 100644
  BOOL sdlInput::keyboard_set_indicators(rdpContext* context, UINT16 led_flags)
  {
 diff --git a/client/SDL/SDL3/sdl_input.hpp b/client/SDL/SDL3/sdl_input.hpp
-index d1fdadbfd..46ae0d1f1 100644
+index bef98790e..62e4b8a0e 100644
 --- a/client/SDL/SDL3/sdl_input.hpp
 +++ b/client/SDL/SDL3/sdl_input.hpp
 @@ -46,6 +46,7 @@ class sdlInput

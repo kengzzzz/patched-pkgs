@@ -1,8 +1,8 @@
 diff --git a/channels/rdpewa/client/rdpewa_fido.c b/channels/rdpewa/client/rdpewa_fido.c
-index 6e932339b..e65a55f0e 100644
+index c1a2f293b..02a1e8462 100644
 --- a/channels/rdpewa/client/rdpewa_fido.c
 +++ b/channels/rdpewa/client/rdpewa_fido.c
-@@ -113,17 +113,17 @@ static bool rdpewa_fido_map_add(cbor_item_t* map, cbor_item_t* key, cbor_item_t*
+@@ -139,17 +139,17 @@ static bool rdpewa_fido_map_add(cbor_item_t* map, cbor_item_t* key, cbor_item_t*
  }
  
  /* credWithHmacSecretArray: [{1: credential id, 2: {"first": output, "second": output}}] */
@@ -26,7 +26,7 @@ index 6e932339b..e65a55f0e 100644
  		return 0;
  
  	cbor_item_t* array = cbor_new_definite_array(1);
-@@ -136,8 +136,8 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
+@@ -162,8 +162,8 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
  		ok = rdpewa_fido_map_add(outputs, cbor_build_string("second"),
  		                         cbor_build_bytestring(&secret[32], 32));
  	ok = ok && rdpewa_fido_map_add(entry, cbor_build_uint8(1),
@@ -37,7 +37,7 @@ index 6e932339b..e65a55f0e 100644
  	ok = ok && rdpewa_fido_map_add(entry, cbor_build_uint8(2), cbor_incref(outputs));
  	ok = ok && cbor_array_push(array, entry);
  	if (ok)
-@@ -155,6 +155,62 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
+@@ -181,6 +181,62 @@ static size_t rdpewa_fido_encode_hmac_secret(const fido_assert_t* assert, size_t
  	return outLen;
  }
  
@@ -100,15 +100,15 @@ index 6e932339b..e65a55f0e 100644
  static DWORD WINAPI rdpewa_fido_makecred_thread(LPVOID arg)
  {
  	RDPEWA_FIDO_ASYNC* a = (RDPEWA_FIDO_ASYNC*)arg;
-@@ -848,6 +904,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
- 	wStream* ret = nullptr;
- 	bool up = true;
+@@ -882,6 +938,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  	bool uv = false;
+ 	bool uvSet = false;
+ 	bool up = true;
 +	bool allowList = false;
  
  	WINPR_ASSERT(ctapData);
  
-@@ -918,6 +975,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -952,6 +1009,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  									fido_assert_allow_cred(
  									    assert, cbor_bytestring_handle(cdPairs[m].value),
  									    cbor_bytestring_length(cdPairs[m].value));
@@ -116,7 +116,7 @@ index 6e932339b..e65a55f0e 100644
  								}
  							}
  						}
-@@ -1087,22 +1145,29 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -1129,22 +1187,29 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  		goto out;
  	}
  
@@ -149,7 +149,7 @@ index 6e932339b..e65a55f0e 100644
  		cbor_item_t* ctypeKey = cbor_build_string("type");
  		cbor_item_t* ctypeVal = cbor_build_string("public-key");
  
-@@ -1130,8 +1195,8 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -1172,8 +1237,8 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  
  	/* key 2: authData (raw) */
  	cbor_item_t* adKey = cbor_build_uint8(2);
@@ -160,7 +160,7 @@ index 6e932339b..e65a55f0e 100644
  	if (!cbor_map_add(respMap, (struct cbor_pair){ .key = adKey, .value = adVal }))
  	{
  		cbor_decref(&adKey);
-@@ -1145,7 +1210,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -1187,7 +1252,7 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  	/* key 3: signature */
  	cbor_item_t* sigKey = cbor_build_uint8(3);
  	cbor_item_t* sigVal =
@@ -169,7 +169,7 @@ index 6e932339b..e65a55f0e 100644
  	if (!cbor_map_add(respMap, (struct cbor_pair){ .key = sigKey, .value = sigVal }))
  	{
  		cbor_decref(&sigKey);
-@@ -1157,13 +1222,13 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -1199,13 +1264,13 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  	cbor_decref(&sigVal);
  
  	/* key 4: user -- id only */
@@ -186,7 +186,7 @@ index 6e932339b..e65a55f0e 100644
  
  		if (!cbor_map_add(uMap, (struct cbor_pair){ .key = uidKey, .value = uidVal }))
  		{
-@@ -1200,10 +1265,10 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
+@@ -1242,10 +1307,10 @@ static wStream* rdpewa_fido_get_assertion(rdpContext* context, const BYTE* ctapD
  	if (hmacSecret)
  	{
  		devInfo.credWithHmacSecretLen =
@@ -200,18 +200,40 @@ index 6e932339b..e65a55f0e 100644
  	}
  
 diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
-index f9c1aa87c..b4b53eba3 100644
 --- a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
 +++ b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
   * limitations under the License.
   */
  
 +#include <memory>
++#include <mutex>
  #include <vector>
  #include <string>
  #include <cassert>
-@@ -227,6 +228,47 @@ BOOL sdl_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list, DWOR
+@@ -41,6 +43,10 @@
+ 	SHOW_DIALOG_TIMED_ACCEPT = 2
+ };
+ 
++/* WebAuthn requests on different channels run in parallel. An open dialog discards the event that
++ * would open another one, and a result event does not say which dialog it answers. */
++static std::mutex fidoDialogMutex;
++
+ static const char* type_str_for_flags(UINT32 flags)
+ {
+ 	const char* type = "RDP-Server";
+@@ -157,6 +163,10 @@
+ 		}
+ 	}
+ 
++	std::unique_lock<std::mutex> lock(fidoDialogMutex, std::defer_lock);
++	if (reason == AUTH_FIDO_PIN)
++		lock.lock();
++
+ 	if (!sdl_push_user_event(SDL_EVENT_USER_AUTH_DIALOG, title, u, d, p, reason))
+ 		return res;
+ 
+@@ -227,6 +237,49 @@
  	return res;
  }
  
@@ -236,6 +258,8 @@ index f9c1aa87c..b4b53eba3 100644
 +	req->labels.assign(accounts, accounts + count);
 +	for (const auto& label : req->labels)
 +		req->list.push_back(label.c_str());
++
++	const std::lock_guard<std::mutex> lock(fidoDialogMutex);
 +
 +	SDL_FlushEvent(SDL_EVENT_USER_SCARD_RESULT);
 +	if (!sdl_push_user_event(SDL_EVENT_USER_SCARD_DIALOG, req->title.c_str(), req->list.data(),
@@ -275,10 +299,10 @@ index 627b36934..ff512275b 100644
                                         void* userarg);
  
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 0c55ecbf1..406775379 100644
+index 2a0e9af9a..fef37974b 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
-@@ -60,6 +60,7 @@ SdlContext::SdlContext(rdpContext* context)
+@@ -69,6 +69,7 @@ SdlContext::SdlContext(rdpContext* context)
  	instance->LogonErrorInfo = sdl_logon_error_info;
  	instance->PresentGatewayMessage = sdl_present_gateway_message;
  	instance->ChooseSmartcard = sdl_choose_smartcard;
@@ -287,10 +311,10 @@ index 0c55ecbf1..406775379 100644
  	instance->GetAccessToken = client_failsafe_get_access_token;
  
 diff --git a/include/freerdp/freerdp.h b/include/freerdp/freerdp.h
-index cf6d349d9..3f85aed92 100644
+index 49468c8c4..02d5afcdc 100644
 --- a/include/freerdp/freerdp.h
 +++ b/include/freerdp/freerdp.h
-@@ -207,6 +207,20 @@ extern "C"
+@@ -216,6 +216,20 @@ extern "C"
  	typedef SSIZE_T (*pRetryDialog)(freerdp* instance, const char* what, size_t current,
  	                                void* userarg);
  
@@ -311,12 +335,12 @@ index cf6d349d9..3f85aed92 100644
  	/** @brief Callback used if user interaction is required to accept
  	 *         an unknown certificate.
  	 *
-@@ -614,7 +628,9 @@ owned by rdpRdp */
- 		WINPR_ATTR_NODISCARD ALIGN64 pRetryDialog
- 		    RetryDialog;                  /* (offset 72) Callback for displaying a dialog in case of
+@@ -650,7 +664,9 @@ owned by rdpRdp */
  		                something needs a retry */
--		UINT64 paddingE[80 - 73];         /* 73 */
-+		UINT64 paddingE[79 - 73];         /* 73 */
+ 		ALIGN64 UINT32 CurrentReconnectCount; /* (offset 73) Current reconnection count. Reset once
+ 		                                         activation reached */
+-		UINT64 paddingE[80 - 74];             /* 74 */
++		UINT64 paddingE[79 - 74];             /* 74 */
 +		WINPR_ATTR_NODISCARD ALIGN64 pChooseFidoCredential
 +		    ChooseFidoCredential; /* (offset 79) Callback for choosing a FIDO2 credential */
  	};
