@@ -1,0 +1,119 @@
+diff --git a/channels/rdpecam/client/camera.h b/channels/rdpecam/client/camera.h
+index 1d17e23d2cfc..7031a87b616b 100644
+--- a/channels/rdpecam/client/camera.h
++++ b/channels/rdpecam/client/camera.h
+@@ -66,6 +66,7 @@ typedef struct
+ 	/* HAL interface */
+ 	ICamHal* ihal;
+ 	char* subsystem;
++	const ADDIN_ARGV* args; /* holds the device:<camera> selection */
+ 
+ 	BOOL initialized;
+ 	BOOL attached;
+diff --git a/channels/rdpecam/client/camera_device_enum_main.c b/channels/rdpecam/client/camera_device_enum_main.c
+index e939e01a6700..4ac0b3380f28 100644
+--- a/channels/rdpecam/client/camera_device_enum_main.c
++++ b/channels/rdpecam/client/camera_device_enum_main.c
+@@ -139,6 +139,54 @@ static UINT ecam_send_device_added_notification(CameraPlugin* ecam,
+ 	return ecam_channel_write(ecam, hchannel, msg, s, TRUE);
+ }
+ 
++/**
++ * Function description
++ *
++ * checks a camera against the device:<camera> arguments (camerastoredirect of a .rdp file).
++ * <camera> is the id or the name of a camera or '*' for all of them, with a leading '-' the
++ * camera is excluded, which overrules every other entry. Without such arguments all cameras
++ * are redirected.
++ *
++ * @return TRUE if the camera is to be redirected
++ */
++WINPR_ATTR_NODISCARD
++static BOOL ecam_device_is_selected(const CameraPlugin* ecam, const char* deviceId,
++                                    const char* deviceName)
++{
++	WINPR_ASSERT(ecam);
++
++	const ADDIN_ARGV* args = ecam->args;
++	if (!args)
++		return TRUE;
++
++	BOOL restricted = FALSE;
++	BOOL selected = FALSE;
++
++	for (int x = 1; x < args->argc; x++)
++	{
++		const char* val = args->argv[x];
++		if (_strnicmp(val, "device:", 7) != 0)
++			continue;
++
++		restricted = TRUE;
++		val += 7;
++
++		const BOOL exclude = (*val == '-');
++		if (exclude)
++			val++;
++
++		if ((strcmp(val, "*") != 0) && (_stricmp(val, deviceId) != 0) &&
++		    (_stricmp(val, deviceName) != 0))
++			continue;
++
++		if (exclude)
++			return FALSE;
++		selected = TRUE;
++	}
++
++	return selected || !restricted;
++}
++
+ /**
+  * Function description
+  *
+@@ -149,6 +197,14 @@ static UINT ecam_ihal_device_added_callback(CameraPlugin* ecam, GENERIC_CHANNEL_
+ {
+ 	WLog_DBG(TAG, "deviceId=%s, deviceName=%s", deviceId, deviceName);
+ 
++	/* a camera that is not selected must not get a listener, the server could open it */
++	if (!ecam_device_is_selected(ecam, deviceId, deviceName))
++	{
++		WLog_INFO(TAG, "Camera %s [%s] is not selected for redirection, skipping", deviceName,
++		          deviceId);
++		return CHANNEL_RC_OK;
++	}
++
+ 	if (!HashTable_ContainsKey(ecam->devices, deviceId))
+ 	{
+ 		CameraDevice* dev = ecam_dev_create(ecam, deviceId, deviceName);
+@@ -536,7 +592,8 @@ static UINT ecam_load_hal_plugin(CameraPlugin* ecam, const char* name, const ADD
+ /**
+  * Function description
+  *
+- * picks the subsystem given by sys:<name>, the other arguments are left to the subsystem
++ * picks the subsystem given by sys:<name> and keeps the arguments for the device:<camera>
++ * selection, the other arguments are left to the subsystem
+  *
+  * @return TRUE on success
+  */
+@@ -553,6 +610,9 @@ static BOOL ecam_process_addin_args(CameraPlugin* ecam, const ADDIN_ARGV* args)
+ 	if (!args || (args->argc <= 1))
+ 		return TRUE;
+ 
++	/* args outlive the plugin */
++	ecam->args = args;
++
+ 	const DWORD flags =
+ 	    COMMAND_LINE_SIGIL_NONE | COMMAND_LINE_SEPARATOR_COLON | COMMAND_LINE_IGN_UNKNOWN_KEYWORD;
+ 	const int status = CommandLineParseArgumentsA(args->argc, args->argv, ecam_args, flags, ecam,
+diff --git a/client/common/cmdline.c b/client/common/cmdline.c
+index 4ff9f497188d..d1ae15f943a7 100644
+--- a/client/common/cmdline.c
++++ b/client/common/cmdline.c
+@@ -770,6 +770,8 @@ BOOL freerdp_client_print_command_line_help_ex(int argc, char** argv,
+ 	printf("\n");
+ #if defined(CHANNEL_RDPECAM_CLIENT)
+ 	printf("Camera Redirection: /dvc:rdpecam[,sys:<sys>]\n");
++	printf("Camera Redirection, selected cameras only (* for all, a leading - excludes):\n");
++	printf("    /dvc:rdpecam,device:*|[-]<camera id or name>[,device:...]\n");
+ 	printf("Camera Redirection, playing a movie file as camera (requires FFmpeg):\n");
+ 	printf("    /dvc:rdpecam,sys:movie,file:<path>[,name:<camera name>]\n");
+ 	printf("Camera Redirection, GStreamer pipeline as camera (requires GStreamer):\n");

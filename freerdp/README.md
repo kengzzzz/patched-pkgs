@@ -1,7 +1,7 @@
 # freerdp
 
 FreeRDP 3.33.1 built like Arch's `2:3.33.1-2`, with four patches for WebAuthn
-redirection, one keyboard fix and one build fix.
+redirection, one keyboard fix, one camera filter and one build fix.
 
 ## 0001: no blocking "Touch the security key" box in the SDL3 client
 
@@ -95,6 +95,19 @@ the disconnect hotkey.
 
 Drop it once the upstream SDL3 client releases held keys before it
 disconnects.
+
+## 0007: redirect only selected cameras
+
+`/dvc:rdpecam` offered every local camera to the session, and FreeRDP ignored
+the `device:` argument.
+
+The patch is upstream commit 6c559d5d6. `/dvc:rdpecam,device:<name or id>`
+offers only the cameras that match. If no camera matches, the session gets
+none. `device:*,device:-<name or id>` offers all but one.
+
+A `camerastoredirect` line in the `.rdp` file overrides the command line.
+
+Drop it with FreeRDP 3.35.0, which has the commit.
 
 ## Rollback
 
