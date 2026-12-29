@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with thirty patches. Numbers carry over from earlier
+Hyprland 0.57.2 with thirty-one patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -495,6 +495,24 @@ file. It is upstream commit
 [f51bba8c](https://github.com/hyprwm/Hyprland/commit/f51bba8c1faf657b288844c684bfb8a313c94f70).
 
 Drop it when a release includes that commit.
+
+## 0033: overlays that show on the monitor but in no capture
+
+`no_screen_share` paints a black box over a layer in captures, at least 5 px
+wide. Any overlay over a fullscreen game also stops tearing. A thin line
+around the monitor that says "recording" therefore put a black frame in the
+recording and made the game wait for vblank.
+
+The patch treats a layer apart when it is on the overlay level, has the
+`no_screen_share` rule, is one solid color and takes no input. Hyprland draws it
+on the monitor after the copy for captures is taken, so captures show what is
+under it. A fullscreen game under it can still tear. Direct scanout stays off
+while such a layer is up, and the lock screen covers it.
+
+deskshell draws such a line while it records.
+
+Drop it when upstream can leave a layer out of captures without a black box,
+or when nothing uses it any more.
 
 ## Diagnostics
 

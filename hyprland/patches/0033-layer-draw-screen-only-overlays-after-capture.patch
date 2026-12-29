@@ -1,0 +1,149 @@
+diff --git a/src/desktop/view/LayerSurface.cpp b/src/desktop/view/LayerSurface.cpp
+index 884c5f4..e4c31d0 100644
+--- a/src/desktop/view/LayerSurface.cpp
++++ b/src/desktop/view/LayerSurface.cpp
+@@ -111,6 +111,17 @@ bool CLayerSurface::mapped() const {
+     return m_mapped && m_layerSurface && m_layerSurface->m_mapped && m_wlSurface && m_wlSurface->resource();
+ }
+ 
++bool CLayerSurface::screenOnly() const {
++    if (m_layer != ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY || !mapped() || !m_ruleApplicator->noScreenShare().valueOrDefault())
++        return false;
++
++    const auto& STATE = m_wlSurface->resource()->m_current;
++    if (STATE.bufferSize != Vector2D{1, 1} || !m_wlSurface->resource()->m_subsurfaces.empty() || !STATE.effectiveInputRegion().empty())
++        return false;
++
++    return CRegion{CBox{{}, STATE.size}}.subtract(STATE.opaque).empty();
++}
++
+ bool CLayerSurface::focusAvailable() const {
+     return true;
+ }
+@@ -206,6 +217,10 @@ void CLayerSurface::onMap() {
+ 
+     PMONITOR->m_scheduledRecalc = true;
+ 
++    // a tearing monitor draws only when the game commits
++    if (PMONITOR->m_tearingState.activelyTearing)
++        PMONITOR->m_tearingState.frameScheduledWhileBusy = true;
++
+     g_pHyprRenderer->arrangeLayersForMonitor(PMONITOR->m_id);
+ 
+     m_wlSurface->resource()->enter(PMONITOR->m_self.lock());
+@@ -311,6 +326,9 @@ void CLayerSurface::onUnmap() {
+                  sc<int>(m_layerSurface->m_surface->m_current.size.y)};
+     g_pHyprRenderer->damageBox(geomFixed);
+ 
++    if (PMONITOR->m_tearingState.activelyTearing)
++        PMONITOR->m_tearingState.frameScheduledWhileBusy = true;
++
+     g_pInputManager->simulateMouseMovement();
+ 
+     g_pHyprRenderer->arrangeLayersForMonitor(PMONITOR->m_id);
+diff --git a/src/desktop/view/LayerSurface.hpp b/src/desktop/view/LayerSurface.hpp
+index 8b4da16..133f847 100644
+--- a/src/desktop/view/LayerSurface.hpp
++++ b/src/desktop/view/LayerSurface.hpp
+@@ -51,6 +51,8 @@ namespace Desktop::View {
+ 
+         virtual eViewType                                         type() const override;
+         virtual bool                                              mapped() const override;
++        // an overlay of one solid color, without input, that has the no_screen_share rule. It is drawn on the output after the copy for captures is taken
++        bool                                                      screenOnly() const;
+         virtual bool                                              focusAvailable() const override;
+         virtual std::optional<CBox>                               logicalBox() const override;
+         virtual bool                                              desktopComponent() const override;
+diff --git a/src/managers/screenshare/ScreenshareFrame.cpp b/src/managers/screenshare/ScreenshareFrame.cpp
+index 7c97dd4..f8f2f41 100644
+--- a/src/managers/screenshare/ScreenshareFrame.cpp
++++ b/src/managers/screenshare/ScreenshareFrame.cpp
+@@ -264,7 +264,7 @@ void CScreenshareFrame::renderMonitor(Render::CRenderContext& ctx) {
+     };
+ 
+     for (auto const& l : Desktop::layerState()->layers()) {
+-        if (!l->m_ruleApplicator->noScreenShare().valueOrDefault())
++        if (!l->m_ruleApplicator->noScreenShare().valueOrDefault() || l->screenOnly())
+             continue;
+ 
+         if UNLIKELY (!l->mapped() || !l->acceptsInput() || !l->alphaNonZero())
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index bf87a83..6b99760 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -1779,7 +1779,7 @@ uint32_t CMonitor::isSolitaryBlocked(bool full) {
+     }
+ 
+     for (auto const& overlayls : m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
+-        if (overlayls->alpha()[LS_ALPHA_FADE]->goal() != 0.F) {
++        if (overlayls->alpha()[LS_ALPHA_FADE]->goal() != 0.F && !overlayls->screenOnly()) {
+             reasons |= SC_OVERLAYS;
+             if (!full)
+                 return reasons;
+@@ -1954,6 +1954,13 @@ uint16_t CMonitor::isDSBlocked(bool full) {
+             return reasons;
+     }
+ 
++    // scanout would show the window without them
++    if (std::ranges::any_of(m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], [](const auto& ls) { return ls && ls->screenOnly(); })) {
++        reasons |= DS_BLOCK_SURFACE;
++        if (!full)
++            return reasons;
++    }
++
+     if (Screenshare::mgr()->isOutputDSBlocked(m_self.lock())) {
+         reasons |= DS_BLOCK_RECORD;
+         if (!full)
+diff --git a/src/render/OpenGL.cpp b/src/render/OpenGL.cpp
+index ca0dffb..def5fb0 100644
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -36,6 +36,7 @@
+ #include "../event/EventBus.hpp"
+ #include "../managers/screenshare/ScreenshareManager.hpp"
+ #include "../notification/NotificationOverlay.hpp"
++#include "../managers/SessionLockManager.hpp"
+ #include "../state/MonitorState.hpp"
+ #include "errorOverlay/Overlay.hpp"
+ #include "helpers/Color.hpp"
+@@ -913,6 +914,25 @@ void CHyprOpenGLImpl::end(CRenderContext& ctx) {
+ 
+             blend(true);
+ 
++            if (!g_pSessionLockManager->isSessionLocked() && PMONITOR->m_dpmsBlackOpacity->value() == 0.F) {
++                for (auto const& ls : PMONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
++                    if (!ls || !ls->screenOnly())
++                        continue;
++
++                    const auto TEXTURE = ls->wlSurface()->resource()->m_current.texture;
++                    if (!TEXTURE || !TEXTURE->ok())
++                        continue;
++
++                    // without a description, the final CM takes it for the work buffer's
++                    if (!TEXTURE->m_imageDescription)
++                        TEXTURE->m_imageDescription = getDefaultImageDescription();
++
++                    const CBox BOX{ls->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT), ls->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)};
++                    renderTexture(ctx, TEXTURE, BOX.copy().translate(-PMONITOR->m_position).scale(PMONITOR->m_scale).round(),
++                                  {.damage = &ctx.m_data.finalDamage, .finalMonitorCM = true});
++                }
++            }
++
+             g_pHyprRenderer->setProjectionType(ctx, RPT_MONITOR);
+             ctx.m_data.transformDamage = false;
+         }
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index 1d7e5be..01fa541 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -1023,6 +1023,10 @@ void IHyprRenderer::renderLayer(CRenderContext& ctx, PHLLS pLayer, PHLMONITOR pM
+     if (!pLayer->mapped() || (!workspaceScene && !pLayer->acceptsInput()) || !pLayer->alphaNonZero())
+         return;
+ 
++    // CHyprOpenGLImpl::end draws these
++    if (pLayer->screenOnly())
++        return;
++
+     // skip rendering based on abovelock rule and make sure to not render abovelock layers twice
+     if ((pLayer->m_ruleApplicator->aboveLock().valueOrDefault() && !lockscreen && g_pSessionLockManager->isSessionLocked()) ||
+         (lockscreen && !pLayer->m_ruleApplicator->aboveLock().valueOrDefault()))
