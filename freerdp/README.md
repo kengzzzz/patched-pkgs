@@ -1,6 +1,6 @@
 # freerdp
 
-FreeRDP 3.35.0 built with the options of Arch's `2:3.33.1-2`, with three patches
+FreeRDP 3.35.1 built with the options of Arch's `2:3.33.1-2`, with three patches
 for WebAuthn redirection and one keyboard fix.
 
 Arch passes the deprecated `WITH_VAAPI=ON`. It had no effect in 3.33.1, but in
