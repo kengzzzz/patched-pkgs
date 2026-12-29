@@ -1,8 +1,8 @@
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
-index 5bde8b1..af70bba 100644
+index 112300b..7234d87 100644
 --- a/src/output/Monitor.cpp
 +++ b/src/output/Monitor.cpp
-@@ -2741,7 +2741,8 @@ bool CMonitor::needsUnmodifiedCopy() {
+@@ -2747,7 +2747,8 @@ bool CMonitor::needsUnmodifiedCopy() {
      const bool HAS_MODS = m_sdrMinLuminance != SDR_MIN_LUMINANCE || m_sdrMaxLuminance != SDR_MAX_LUMINANCE || (m_sdrBrightness > 0 && m_sdrBrightness != 1.0) ||
          (m_sdrSaturation > 0 && m_sdrSaturation != 1.0);
  

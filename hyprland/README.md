@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with twenty-six patches. Numbers carry over from earlier
+Hyprland 0.57.2 with twenty-seven patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -57,10 +57,17 @@ upstream issue [#16035](https://github.com/hyprwm/Hyprland/issues/16035).
 The patch runs the same tearing check when the window's solitary subsurface
 commits.
 
+It also fixes a frozen picture. When a tearing window turned its tearing hint
+off, or `general:allow_tearing` was turned off, Hyprland kept waiting for the
+next torn frame. Nothing new was shown until an OSD or the pointer ended the
+wait. The next frame now ends tearing.
+
 Once, a layer surface stopped getting frame callbacks while a game was
 tearing. It could not be reproduced.
 
-Drop it when upstream fixes #16035.
+Drop it when upstream fixes #16035 and `CMonitorFrameScheduler::onFrame` checks
+that the window may still tear. If upstream fixes only #16035, keep the
+`onFrame` change.
 
 ## 0006: keep HDR signaling for SDR fullscreen windows
 
@@ -138,8 +145,13 @@ buffers in XB24 or AB24, the screen went black for 2 to 3 refreshes.
 The patch keeps the window's format, and in HDR its metadata, while the window
 stays fullscreen. It keeps only 8 bit, 10 bit and half float RGB. Hyprland
 goes back to its own format when the window leaves fullscreen or closes,
-another window goes fullscreen, a composited commit fails or a monitor rule is
-applied.
+another window goes fullscreen, a composited commit fails or a monitor rule
+changes the mode, scale or bit depth.
+
+A 10 bit monitor in HDR doesn't keep an 8 bit format, because 8 bit shows bands
+in HDR. When HDR is turned on while an 8 bit window is scanned out, the first
+or second composited frame goes back to 10 bit. An 8 bit window that is scanned
+out in HDR still switches the format at every OSD.
 
 It also fixes three bugs on the same path:
 
@@ -222,8 +234,15 @@ A layer's fadeout snapshot followed the global `decoration:blur:xray`. The
 mapped layer used live blur unless it had the `xray` rule. With global xray
 on, a frosted panel turned into blurred wallpaper when it started to fade.
 
-The patch gives the snapshot the layer's own blur choice. Live blur costs more
-GPU time during the fade.
+The patch gives the snapshot the layer's own blur choice. Each frame of the
+fade then blurs the area of the layer and a border around it, which grows with
+the blur size and passes. The snapshot is as large as the monitor, so without
+the limit to the layer's area each frame would blur the whole monitor. Layers
+with the `xray` rule use the cached blur and cost nothing extra.
+
+While a layer with live blur fades, Hyprland also draws windows that other
+windows cover. Popups that close on their own still blur the whole monitor, as
+before.
 
 Drop it when upstream keeps a layer's blur choice for its fadeout.
 
@@ -366,9 +385,15 @@ display too, so Vulkan programs also hung.
 The patch closes the copies after the fork, which is the upstream change. The
 restart had never run before, so the patch also makes it safe. Windows unmap
 before they are destroyed, the window manager socket is closed only once, and
-an Xwayland that dies while it starts can't crash the cursor code.
+an Xwayland that dies while it starts can't crash the cursor code. Window types
+are read with the numbers of the new Xwayland, so X11 dialogs, utility windows
+and splash screens still float after a restart.
 
-Drop it when a release includes the restart.
+Upstream already closes the copies after the fork, but has none of the other
+parts. When a release includes that change, remove only the two resets in
+`CXWaylandServer::start` from the patch and keep the rest.
+
+Drop it when upstream has the other parts too.
 
 ## 0028: accept late binds of a removed output
 
@@ -382,6 +407,22 @@ The patch keeps the global for at least 5 seconds after its removal, as wlroots
 does.
 
 Drop it when upstream waits before it destroys the global of a removed output.
+
+## 0029: turn the display on without a destroyed client buffer
+
+In direct scanout the display shows the window's own buffer. When the window
+closed while the display was off, Hyprland kept that destroyed buffer and tried
+to turn the display on with it. KMS rejects such a buffer, so the display
+stayed black. Turning it off and on again did not help.
+
+The patch takes a buffer of Hyprland's own swapchain instead. It also stops
+scanning out a window that destroyed the buffer it shows. That window is
+composited until it sends a new one.
+
+An older frame can show for one refresh when the display turns on.
+
+Drop it when upstream's `CMonitorState::ensureBufferPresent` replaces a
+destroyed buffer and `CMonitor::isDSBlocked` refuses one.
 
 ## Diagnostics
 

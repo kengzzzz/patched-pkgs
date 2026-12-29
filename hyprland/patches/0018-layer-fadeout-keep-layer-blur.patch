@@ -1,8 +1,28 @@
+diff --git a/src/desktop/state/Fadeout.hpp b/src/desktop/state/Fadeout.hpp
+index 2144cf9..9b8ed28 100644
+--- a/src/desktop/state/Fadeout.hpp
++++ b/src/desktop/state/Fadeout.hpp
+@@ -54,6 +54,7 @@ namespace Desktop {
+         bool                 forceBlend = false;
+         std::optional<float> ignoreAlpha;
+         std::optional<bool>  blockBlurOptimization;
++        std::optional<CBox>  contentBox; // where the snapshot has content, in its own pixels
+     };
+ 
+     struct SFadeoutRenderEffects {
 diff --git a/src/desktop/state/LayerFadeout.cpp b/src/desktop/state/LayerFadeout.cpp
-index 3fc4f21..2fcd0d1 100644
+index 3fc4f21..ef59edf 100644
 --- a/src/desktop/state/LayerFadeout.cpp
 +++ b/src/desktop/state/LayerFadeout.cpp
-@@ -64,8 +64,12 @@ SP<CLayerFadeout> CLayerFadeout::create(PHLLS layer, SP<Render::IFramebuffer> sn
+@@ -5,6 +5,7 @@
+ #include "../../animation/AnimationManager.hpp"
+ #include "../../output/Monitor.hpp"
+ #include "../../protocols/LayerShell.hpp"
++#include "../../protocols/core/Compositor.hpp"
+ #include "../../render/Framebuffer.hpp"
+ #include "../../render/Renderer.hpp"
+ 
+@@ -64,8 +65,19 @@ SP<CLayerFadeout> CLayerFadeout::create(PHLLS layer, SP<Render::IFramebuffer> sn
          fadeout->m_effects.dimAroundAlpha = *PDIMAROUND;
  
      fadeout->m_effects.textureBlur.enabled = shouldBlurLayer(layer);
@@ -12,7 +32,28 @@ index 3fc4f21..2fcd0d1 100644
 +        // The snapshot has no layer, so without this it would follow the global xray setting. Blur it the way the mapped layer was blurred.
 +        fadeout->m_effects.textureBlur.blockBlurOptimization = layer->m_layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND || layer->m_layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM ||
 +            !layer->m_ruleApplicator->xray().valueOrDefault();
++
++        // The snapshot is as large as the monitor, and live blur would cover all of it.
++        // Subsurfaces can start above or left of the layer. They are cut at its other edges.
++        const auto SURFACE                        = layer->wlSurface()->resource();
++        const auto OFFSET                         = SURFACE ? SURFACE->extends().pos() : Vector2D{};
++        const auto BOX                            = layer->geometricBox(IGeometric::GEOMETRIC_CURRENT);
++        fadeout->m_effects.textureBlur.contentBox = CBox{BOX.pos() - MONITOR->m_position + OFFSET, BOX.size() - OFFSET}.scale(MONITOR->m_scale);
 +    }
  
      switch (layer->m_layer) {
          case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND: fadeout->m_plane = FADEOUT_PLANE_LAYER_BACKGROUND; break;
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index b9a3797..a86f261 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -3689,6 +3689,9 @@ void IHyprRenderer::renderFadeouts(CRenderContext& ctx, PHLMONITOR monitor, Desk
+         data.blurShapeInvalid      = true;
+         data.ignoreAlpha           = EFFECTS.textureBlur.ignoreAlpha;
+         data.blockBlurOptimization = EFFECTS.textureBlur.blockBlurOptimization;
++        // one pixel more, because a snapshot that moves or shrinks is drawn between pixels
++        if (EFFECTS.textureBlur.contentBox)
++            data.clipRegion = EFFECTS.textureBlur.contentBox->copy().scale(data.box.size() / FB->m_size).translate(data.box.pos()).expand(1).round();
+ 
+         addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+     }

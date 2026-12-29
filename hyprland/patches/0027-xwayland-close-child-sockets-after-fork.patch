@@ -1,3 +1,47 @@
+diff --git a/src/desktop/view/window/X11Backend.cpp b/src/desktop/view/window/X11Backend.cpp
+index 2dcbf18..8a98928 100644
+--- a/src/desktop/view/window/X11Backend.cpp
++++ b/src/desktop/view/window/X11Backend.cpp
+@@ -41,8 +41,8 @@ static bool hasAtom(const SP<CXWaylandSurface>& surface, uint32_t atom) {
+     return std::ranges::find(surface->m_atoms, atom) != surface->m_atoms.end();
+ }
+ 
+-static bool hasAnyAtom(const SP<CXWaylandSurface>& surface, const std::span<const uint32_t> atoms) {
+-    return std::ranges::any_of(atoms, [&surface](const auto atom) { return hasAtom(surface, atom); });
++static bool hasAnyAtom(const SP<CXWaylandSurface>& surface, const std::span<uint32_t* const> atoms) {
++    return std::ranges::any_of(atoms, [&surface](const auto atom) { return hasAtom(surface, *atom); });
+ }
+ #endif
+ 
+@@ -56,20 +56,20 @@ static SBackendTraits traitsFrom(const SP<CXWaylandSurface>& surface) {
+     bool NO_BORDER_ATOM        = false;
+ 
+ #ifndef NO_XWAYLAND
++    // A new Xwayland gives the atoms new numbers, so point at them instead of copying them.
+     static const std::array FLOATING_ATOMS = {
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_DIALOG"],       HYPRATOMS["_NET_WM_WINDOW_TYPE_SPLASH"],        HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLBAR"],
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_UTILITY"],      HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLTIP"],       HYPRATOMS["_NET_WM_WINDOW_TYPE_POPUP_MENU"],
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_DOCK"],         HYPRATOMS["_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"], HYPRATOMS["_NET_WM_WINDOW_TYPE_MENU"],
+-        HYPRATOMS["_KDE_NET_WM_WINDOW_TYPE_OVERRIDE"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_DIALOG"],       &HYPRATOMS["_NET_WM_WINDOW_TYPE_SPLASH"],        &HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLBAR"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_UTILITY"],      &HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLTIP"],       &HYPRATOMS["_NET_WM_WINDOW_TYPE_POPUP_MENU"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_DOCK"],         &HYPRATOMS["_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"], &HYPRATOMS["_NET_WM_WINDOW_TYPE_MENU"],
+     };
+     static const std::array NO_BORDER_ATOMS = {
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_POPUP_MENU"], HYPRATOMS["_NET_WM_WINDOW_TYPE_NOTIFICATION"], HYPRATOMS["_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"],
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_COMBO"],      HYPRATOMS["_NET_WM_WINDOW_TYPE_MENU"],         HYPRATOMS["_NET_WM_WINDOW_TYPE_SPLASH"],
+-        HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLTIP"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_POPUP_MENU"], &HYPRATOMS["_NET_WM_WINDOW_TYPE_NOTIFICATION"], &HYPRATOMS["_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_COMBO"],      &HYPRATOMS["_NET_WM_WINDOW_TYPE_MENU"],         &HYPRATOMS["_NET_WM_WINDOW_TYPE_SPLASH"],
++        &HYPRATOMS["_NET_WM_WINDOW_TYPE_TOOLTIP"],
+     };
+ 
+     for (const auto atom : surface->m_atoms) {
+-        if (std::ranges::find(FLOATING_ATOMS, atom) == FLOATING_ATOMS.end())
++        if (std::ranges::none_of(FLOATING_ATOMS, [atom](const auto floating) { return *floating == atom; }))
+             continue;
+ 
+         FLOATING_ATOM         = true;
 diff --git a/src/xwayland/Server.cpp b/src/xwayland/Server.cpp
 index 263cff1..c25502b 100644
 --- a/src/xwayland/Server.cpp

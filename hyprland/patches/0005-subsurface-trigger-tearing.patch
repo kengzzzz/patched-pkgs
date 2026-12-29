@@ -1,5 +1,5 @@
 diff --git a/src/desktop/view/Subsurface.cpp b/src/desktop/view/Subsurface.cpp
-index 649b0ac4..403042c3 100644
+index 649b0ac..403042c 100644
 --- a/src/desktop/view/Subsurface.cpp
 +++ b/src/desktop/view/Subsurface.cpp
 @@ -222,6 +222,9 @@ void CSubsurface::onCommit() {
@@ -29,10 +29,10 @@ index 649b0ac4..403042c3 100644
  
  void CSubsurface::onDestroy() {
 diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
-index 14bf65a2..bd56f9b1 100644
+index 0c96988..0334526 100644
 --- a/src/desktop/view/window/Window.cpp
 +++ b/src/desktop/view/window/Window.cpp
-@@ -1788,8 +1788,6 @@ void CWindow::commitWindow(bool initialCommit) {
+@@ -1797,8 +1797,6 @@ void CWindow::commitWindow(bool initialCommit) {
      if (!m_workspace->visible())
          return;
  
@@ -41,7 +41,7 @@ index 14bf65a2..bd56f9b1 100644
      // damageSurface consumes damage, so snapshot it for the tearing check below
      const bool HADDAMAGE = !wlSurface()->resource()->m_current.damage.empty() || !wlSurface()->resource()->m_current.bufferDamage.empty();
  
-@@ -1800,9 +1798,14 @@ void CWindow::commitWindow(bool initialCommit) {
+@@ -1809,9 +1807,14 @@ void CWindow::commitWindow(bool initialCommit) {
          popupHead()->recheckTree();
      }
  
@@ -59,7 +59,7 @@ index 14bf65a2..bd56f9b1 100644
          if (PMONITOR->m_tearingState.busy)
              PMONITOR->m_tearingState.frameScheduledWhileBusy = true;
 diff --git a/src/desktop/view/window/Window.hpp b/src/desktop/view/window/Window.hpp
-index 561d21c1..887edc7a 100644
+index d0cf6bf..6da9bfe 100644
 --- a/src/desktop/view/window/Window.hpp
 +++ b/src/desktop/view/window/Window.hpp
 @@ -219,6 +219,7 @@ namespace Desktop::View {
@@ -70,3 +70,17 @@ index 561d21c1..887edc7a 100644
          void                       setSuspended(bool suspend);
          MONITORID                  monitorID();
          bool                       onSpecialWorkspace();
+diff --git a/src/output/MonitorFrameScheduler.cpp b/src/output/MonitorFrameScheduler.cpp
+index 7c76e17..e49563c 100644
+--- a/src/output/MonitorFrameScheduler.cpp
++++ b/src/output/MonitorFrameScheduler.cpp
+@@ -91,7 +91,8 @@ void CMonitorFrameScheduler::onFrame() {
+ 
+     PMONITOR->m_tearingState.busy = false;
+ 
+-    if (PMONITOR->m_tearingState.activelyTearing && PMONITOR->m_solitaryClient.lock() /* can be invalidated by a recheck */) {
++    // if tearing was turned off, renderMonitor has to run once to leave the tearing state
++    if (PMONITOR->m_tearingState.activelyTearing && PMONITOR->m_solitaryClient.lock() /* can be invalidated by a recheck */ && PMONITOR->m_solitaryClient->canBeTorn()) {
+ 
+         if (!PMONITOR->m_tearingState.frameScheduledWhileBusy)
+             return; // we did not schedule a frame yet to be displayed, but we are tearing. Why render?

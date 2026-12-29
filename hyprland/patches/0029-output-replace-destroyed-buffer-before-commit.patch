@@ -1,0 +1,26 @@
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index 7234d87..4141d93 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -1990,9 +1990,9 @@ uint16_t CMonitor::isDSBlocked(bool full) {
+             return reasons;
+     }
+ 
+-    // we can't scanout shm buffers.
++    // we can't scanout shm buffers. A dmabuf without planes was destroyed by the client.
+     const auto params = PSURFACE->m_current.buffer->dmabuf();
+-    if (!params.success || !PSURFACE->m_current.texture->isDMA() /* dmabuf */) {
++    if (!params.success || params.planes <= 0 || !PSURFACE->m_current.texture->isDMA() /* dmabuf */) {
+         reasons |= DS_BLOCK_DMA;
+         if (!full)
+             return reasons;
+@@ -2668,7 +2668,8 @@ void CMonitorState::ensureBufferPresent() {
+     }
+ 
+     if (STATE.buffer) {
+-        if (const auto params = STATE.buffer->dmabuf(); params.success && params.format == m_owner->m_drmFormat)
++        // a buffer that the client destroyed has no planes left, and KMS rejects it
++        if (const auto params = STATE.buffer->dmabuf(); params.success && params.planes > 0 && params.format == m_owner->m_drmFormat)
+             return;
+     }
+ 

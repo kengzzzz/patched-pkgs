@@ -1,5 +1,5 @@
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
-index f76f73c..c1f5a35 100644
+index 8706367..112300b 100644
 --- a/src/output/Monitor.cpp
 +++ b/src/output/Monitor.cpp
 @@ -803,6 +803,9 @@ bool CMonitor::applyMonitorRule(Config::CMonitorRule&& pMonitorRule) {
@@ -12,7 +12,7 @@ index f76f73c..c1f5a35 100644
      const auto initialFormat = m_drmFormat != DRM_FORMAT_INVALID ? m_drmFormat : DRM_FORMAT_XRGB8888;
      m_output->state->setFormat(initialFormat);
      m_prevDrmFormat = m_drmFormat;
-@@ -931,6 +934,9 @@ bool CMonitor::applyMonitorRule(Config::CMonitorRule&& pMonitorRule) {
+@@ -933,6 +936,9 @@ bool CMonitor::applyMonitorRule(Config::CMonitorRule&& pMonitorRule) {
  
      m_enabled10bit = set10bit;
  
@@ -22,7 +22,7 @@ index f76f73c..c1f5a35 100644
      if (autoScale)
          m_scale = getDefaultScale();
      else
-@@ -2057,8 +2063,8 @@ bool CMonitor::attemptDirectScanout() {
+@@ -2059,8 +2065,8 @@ bool CMonitor::attemptDirectScanout() {
      // FIXME: make sure the buffer actually follows the available scanout dmabuf formats
      // and comes from the appropriate device. This may implode on multi-gpu!!
  
@@ -33,7 +33,7 @@ index f76f73c..c1f5a35 100644
          m_prevDrmFormat = m_drmFormat;
  
      const auto  previousFormat           = m_drmFormat;
-@@ -2161,19 +2167,61 @@ bool CMonitor::attemptDirectScanout() {
+@@ -2163,19 +2169,67 @@ bool CMonitor::attemptDirectScanout() {
      return true;
  }
  
@@ -52,6 +52,10 @@ index f76f73c..c1f5a35 100644
 +        case DRM_FORMAT_ABGR16161616F: return g_pHyprRenderer->fp16Supported();
 +        default: return false;
 +    }
++}
++
++static bool is8BitFormat(uint32_t format) {
++    return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888 || format == DRM_FORMAT_XBGR8888 || format == DRM_FORMAT_ABGR8888;
 +}
 +
  void CMonitor::handleDSleave() {
@@ -74,8 +78,10 @@ index f76f73c..c1f5a35 100644
 +}
 +
 +void CMonitor::checkKeptScanoutFormat() {
-+    const auto WINDOW = m_scanoutFormatWindow.lock();
-+    if (WINDOW && WINDOW == Fullscreen::controller()->getFullscreenWindow(m_self.lock()))
++    // 8 bit isn't enough for PQ, e.g. after HDR was turned on while an SDR window was scanned out
++    const bool TOO_FEW_BITS = m_enabled10bit && is8BitFormat(m_drmFormat) && inHDR();
++    const auto WINDOW       = m_scanoutFormatWindow.lock();
++    if (!TOO_FEW_BITS && WINDOW && WINDOW == Fullscreen::controller()->getFullscreenWindow(m_self.lock()))
 +        return;
 +
 +    restoreFormatAfterDS();
@@ -98,7 +104,7 @@ index f76f73c..c1f5a35 100644
  }
  
  bool CMonitor::canAttemptDirectScanoutFast() const {
-@@ -2449,7 +2497,8 @@ NColorManagement::PImageDescription CMonitor::getHDRImageDescription(NCMType::eC
+@@ -2451,7 +2505,8 @@ NColorManagement::PImageDescription CMonitor::getHDRImageDescription(NCMType::eC
  uint32_t CMonitor::getPreferredReadFormat() {
      static const auto PFORCE8BIT = CConfigValue<Config::INTEGER>("misc:screencopy_force_8b");
  
@@ -147,7 +153,7 @@ index 1338270..029852d 100644
      m_monitor->m_damage.damageEntire();
      scheduleRecovery();
 diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
-index 7013673..4da6927 100644
+index 824b965..ac177da 100644
 --- a/src/render/Renderer.cpp
 +++ b/src/render/Renderer.cpp
 @@ -1912,6 +1912,11 @@ bool IHyprRenderer::beginRender(PHLMONITOR pMonitor, CRegion& damage, eRenderMod
@@ -162,7 +168,7 @@ index 7013673..4da6927 100644
          m_context.m_currentBuffer = pMonitor->m_output->swapchain->next(&bufferAge);
          if (!m_context.m_currentBuffer) {
              LOG(Log::ERR, "Failed to acquire swapchain buffer for {}", pMonitor->m_name);
-@@ -2335,6 +2340,9 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
+@@ -2341,6 +2346,9 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
              pMonitor->handleDSleave();
      }
  
@@ -172,7 +178,7 @@ index 7013673..4da6927 100644
      Event::bus()->m_events.render.pre.emit(pMonitor);
  
      const auto NOW = Time::steadyNow();
-@@ -2385,6 +2393,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
+@@ -2391,6 +2399,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
      std::optional<Monitor::CDamageRing::CTransaction> damageTransaction;
      if (!beginRender(pMonitor, damage, RENDER_MODE_NORMAL, {}, nullptr, false, renderOptions, &damageTransaction)) {
          LOG(Log::ERR, "renderer: couldn't beginRender()!");
@@ -184,7 +190,7 @@ index 7013673..4da6927 100644
          return;
      }
      bool              finishing = false;
-@@ -2593,7 +2606,8 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
+@@ -2599,7 +2612,8 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
          // HDR scRGB - monitor settings
          // HDR PQ surface & DS is active - surface settings
  
@@ -194,7 +200,7 @@ index 7013673..4da6927 100644
          if (FULLSCREEN_WINDOW) {
              const auto ROOT_SURF = FULLSCREEN_WINDOW->wlSurface()->resource();
              const auto SURF      = ROOT_SURF->findWithCM();
-@@ -2602,6 +2616,9 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
+@@ -2608,6 +2622,9 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
              if (SURF && SURF->m_colorManagement.valid() && SURF->m_colorManagement->hasImageDescription()) {
                  const bool surfaceIsHDR = SURF->m_colorManagement->isHDR();
                  wantHDR                 = *PAUTOHDR && surfaceIsHDR;
@@ -204,7 +210,7 @@ index 7013673..4da6927 100644
                  if (FULLSCREEN_WINDOW && FULLSCREEN_WINDOW->m_ruleApplicator->noAutoHDR().valueOrDefault())
                      wantHDR = configuredHDR;
                  if (surfaceIsHDR && !SURF->m_colorManagement->isWindowsScRGB() && !pMonitor->m_lastScanout.expired()) {
-@@ -2613,8 +2630,11 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
+@@ -2619,8 +2636,11 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
                          SURF->m_colorManagement->setHDRMetadata(createHDRMetadata(SURF->m_colorManagement->imageDescription(), pMonitor));
                      }
                      if (needsHdrMetadataUpdate) {
@@ -218,7 +224,7 @@ index 7013673..4da6927 100644
                          pMonitor->m_hdrMetadataFromSurface = true;
                      }
                      hdrIsHandled               = true;
-@@ -2646,7 +2666,11 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
+@@ -2652,7 +2672,11 @@ void IHyprRenderer::handleFullscreenSettings(PHLMONITOR pMonitor) {
              const bool INITIAL_SDR          = !pMonitor->m_needsHDRupdate && !wantHDR;
              const bool HDR_METADATA_CHANGED = wantHDR && !hdrMetadataEqual(WANTED, CURRENT);
  

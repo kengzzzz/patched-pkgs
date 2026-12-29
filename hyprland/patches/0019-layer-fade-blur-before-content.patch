@@ -1,11 +1,11 @@
 diff --git a/src/desktop/state/Fadeout.hpp b/src/desktop/state/Fadeout.hpp
-index 2144cf9..796d6ab 100644
+index 9b8ed28..283c2a7 100644
 --- a/src/desktop/state/Fadeout.hpp
 +++ b/src/desktop/state/Fadeout.hpp
-@@ -54,12 +54,14 @@ namespace Desktop {
-         bool                 forceBlend = false;
+@@ -55,12 +55,14 @@ namespace Desktop {
          std::optional<float> ignoreAlpha;
          std::optional<bool>  blockBlurOptimization;
+         std::optional<CBox>  contentBox; // where the snapshot has content, in its own pixels
 +        std::optional<float> strength;
      };
  
@@ -18,10 +18,10 @@ index 2144cf9..796d6ab 100644
  
      class IFadeout : public virtual View::CGeometricAnimated {
 diff --git a/src/desktop/state/LayerFadeout.cpp b/src/desktop/state/LayerFadeout.cpp
-index 2fcd0d1..07001b4 100644
+index ef59edf..541257b 100644
 --- a/src/desktop/state/LayerFadeout.cpp
 +++ b/src/desktop/state/LayerFadeout.cpp
-@@ -146,8 +146,11 @@ SFadeoutRenderEffects CLayerFadeout::effects() const {
+@@ -154,8 +154,11 @@ SFadeoutRenderEffects CLayerFadeout::effects() const {
      auto effects = m_effects;
      effects.dimAroundAlpha *= alpha();
  
@@ -113,7 +113,7 @@ index e6ffe0f..7051215 100644
              element->m_data.blurredBG = blurredFB ? blurredFB->getTexture() : nullptr;
          } else
 diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
-index b9a3797..18e044e 100644
+index a86f261..4fdd997 100644
 --- a/src/render/Renderer.cpp
 +++ b/src/render/Renderer.cpp
 @@ -1043,7 +1043,8 @@ void IHyprRenderer::renderLayer(CRenderContext& ctx, PHLLS pLayer, PHLMONITOR pM
