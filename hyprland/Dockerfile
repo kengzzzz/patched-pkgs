@@ -30,7 +30,7 @@ COPY --chown=builder:builder patches/ /build/patches/
 RUN cd upstream && \
     for patch in ../patches/*.patch; do \
         [ -e "$patch" ] || continue; \
-        git apply --index --verbose "$patch"; \
+        git apply --index --verbose "$patch" || exit 1; \
     done
 
 FROM source AS build

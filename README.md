@@ -99,7 +99,7 @@ restore the older version from git, bump `PKGREL` and build again.
    use the line ending in `^{}`.
 3. Compare the PKGBUILD with Arch's at
    `https://gitlab.archlinux.org/archlinux/packaging/packages/<name>`.
-4. Build. Rebase any patch that fails to apply.
+4. Build. It stops at the first patch that fails to apply. Rebase that patch.
 5. Test the fix at runtime before installing.
 
 ## License
