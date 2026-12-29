@@ -66,7 +66,15 @@ from the chosen account. Details:
   "Account 1", "Account 2" in the key's order.
 - Cancel fails the request like a cancelled PIN prompt.
 - Only one list or PIN prompt is open at a time. Another request waits for it.
+- When the session window has the focus, the list is a modal dialog of it, like
+  the PIN prompt. Keys and clicks in other windows never change, accept or
+  cancel the list. This also covers the smartcard logon choice, which uses the
+  same list.
 - Clients without the callback keep the first account.
+
+Limit: the list takes the keyboard focus when it opens, with the first account
+selected. A Return typed after that accepts this account, even if it was meant
+for the session.
 
 Drop it once upstream rdpewa lets the user choose between several credentials.
 

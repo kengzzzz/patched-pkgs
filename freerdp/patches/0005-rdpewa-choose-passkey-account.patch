@@ -1,5 +1,5 @@
 diff --git a/channels/rdpewa/client/rdpewa_fido.c b/channels/rdpewa/client/rdpewa_fido.c
-index c1a2f293b..02a1e8462 100644
+index c1a2f29..02a1e84 100644
 --- a/channels/rdpewa/client/rdpewa_fido.c
 +++ b/channels/rdpewa/client/rdpewa_fido.c
 @@ -139,17 +139,17 @@ static bool rdpewa_fido_map_add(cbor_item_t* map, cbor_item_t* key, cbor_item_t*
@@ -200,6 +200,7 @@ index c1a2f293b..02a1e8462 100644
  	}
  
 diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
+index 419886f..e196742 100644
 --- a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
 +++ b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
 @@ -17,6 +17,8 @@
@@ -211,7 +212,7 @@ diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/s
  #include <vector>
  #include <string>
  #include <cassert>
-@@ -41,6 +43,10 @@
+@@ -41,6 +43,10 @@ enum
  	SHOW_DIALOG_TIMED_ACCEPT = 2
  };
  
@@ -222,7 +223,7 @@ diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/s
  static const char* type_str_for_flags(UINT32 flags)
  {
  	const char* type = "RDP-Server";
-@@ -157,6 +163,10 @@
+@@ -157,6 +163,10 @@ BOOL sdl_authenticate_ex(freerdp* instance, char** username, char** password, ch
  		}
  	}
  
@@ -233,7 +234,7 @@ diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/s
  	if (!sdl_push_user_event(SDL_EVENT_USER_AUTH_DIALOG, title, u, d, p, reason))
  		return res;
  
-@@ -227,6 +237,49 @@
+@@ -227,6 +237,49 @@ BOOL sdl_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list, DWOR
  	return res;
  }
  
@@ -283,8 +284,22 @@ diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp b/client/SDL/SDL3/dialogs/s
  SSIZE_T sdl_retry_dialog(freerdp* instance, const char* what, size_t current,
                           [[maybe_unused]] void* userarg)
  {
+@@ -668,7 +721,13 @@ BOOL sdl_scard_dialog_show(const char* title, Sint32 count, const char** list)
+ 	vlist.reserve(WINPR_ASSERTING_INT_CAST(size_t, count));
+ 	for (Sint32 x = 0; x < count; x++)
+ 		vlist.emplace_back(list[x]);
++
++	auto parent = SDL_GetMouseFocus();
++	if (!parent)
++		parent = SDL_GetKeyboardFocus();
++
+ 	SdlSelectList slist(title, vlist);
++	slist.parent(parent);
+ 	Sint32 value = slist.run();
+ 	return sdl_push_user_event(SDL_EVENT_USER_SCARD_RESULT, value);
+ }
 diff --git a/client/SDL/SDL3/dialogs/sdl_dialogs.hpp b/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
-index 627b36934..ff512275b 100644
+index 627b369..ff51227 100644
 --- a/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
 +++ b/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
 @@ -30,6 +30,10 @@
@@ -298,8 +313,78 @@ index 627b36934..ff512275b 100644
  [[nodiscard]] SSIZE_T sdl_retry_dialog(freerdp* instance, const char* what, size_t current,
                                         void* userarg);
  
+diff --git a/client/SDL/SDL3/dialogs/sdl_select_list.cpp b/client/SDL/SDL3/dialogs/sdl_select_list.cpp
+index c4c5531..96a1f0d 100644
+--- a/client/SDL/SDL3/dialogs/sdl_select_list.cpp
++++ b/client/SDL/SDL3/dialogs/sdl_select_list.cpp
+@@ -57,6 +57,9 @@ int SdlSelectList::run()
+ 				switch (event.type)
+ 				{
+ 					case SDL_EVENT_KEY_DOWN:
++						/* The session window can still get input, which is not for the list */
++						if (event.key.windowID != SDL_GetWindowID(_window.get()))
++							break;
+ 						switch (event.key.key)
+ 						{
+ 							case SDLK_UP:
+@@ -104,6 +107,8 @@ int SdlSelectList::run()
+ 						break;
+ 					case SDL_EVENT_MOUSE_MOTION:
+ 					{
++						if (event.motion.windowID != SDL_GetWindowID(_window.get()))
++							break;
+ 						auto TextInputIndex = get_index(event.button);
+ 						reset_mouseover();
+ 						if (TextInputIndex >= 0)
+@@ -118,6 +123,8 @@ int SdlSelectList::run()
+ 					break;
+ 					case SDL_EVENT_MOUSE_BUTTON_DOWN:
+ 					{
++						if (event.button.windowID != SDL_GetWindowID(_window.get()))
++							break;
+ 						auto button = _buttons.get_selected(event.button);
+ 						if (button)
+ 						{
+@@ -129,7 +136,9 @@ int SdlSelectList::run()
+ 						}
+ 						else
+ 						{
+-							CurrentActiveTextInput = get_index(event.button);
++							auto index = get_index(event.button);
++							if (index >= 0)
++								CurrentActiveTextInput = index;
+ 						}
+ 					}
+ 					break;
+@@ -183,6 +192,14 @@ int SdlSelectList::run()
+ 	return res;
+ }
+ 
++void SdlSelectList::parent(SDL_Window* parent)
++{
++	if (!parent)
++		return;
++	SDL_SetWindowParent(_window.get(), parent);
++	SDL_SetWindowModal(_window.get(), true);
++}
++
+ bool SdlSelectList::updateInternal()
+ {
+ 	for (auto& cur : _list)
+diff --git a/client/SDL/SDL3/dialogs/sdl_select_list.hpp b/client/SDL/SDL3/dialogs/sdl_select_list.hpp
+index 53d406f..c61f5cd 100644
+--- a/client/SDL/SDL3/dialogs/sdl_select_list.hpp
++++ b/client/SDL/SDL3/dialogs/sdl_select_list.hpp
+@@ -22,6 +22,7 @@ class SdlSelectList : public SdlWidgetList
+ 	SdlSelectList& operator=(SdlSelectList&& other) = delete;
+ 
+ 	[[nodiscard]] int run();
++	void parent(SDL_Window* parent);
+ 
+   protected:
+ 	[[nodiscard]] bool updateInternal() override;
 diff --git a/client/SDL/SDL3/sdl_context.cpp b/client/SDL/SDL3/sdl_context.cpp
-index 2a0e9af9a..fef37974b 100644
+index 0f97e51..98b8721 100644
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -69,6 +69,7 @@ SdlContext::SdlContext(rdpContext* context)
@@ -311,7 +396,7 @@ index 2a0e9af9a..fef37974b 100644
  	instance->GetAccessToken = client_failsafe_get_access_token;
  
 diff --git a/include/freerdp/freerdp.h b/include/freerdp/freerdp.h
-index 49468c8c4..02d5afcdc 100644
+index 49468c8..02d5afc 100644
 --- a/include/freerdp/freerdp.h
 +++ b/include/freerdp/freerdp.h
 @@ -216,6 +216,20 @@ extern "C"
