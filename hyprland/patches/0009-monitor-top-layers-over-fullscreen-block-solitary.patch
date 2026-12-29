@@ -1,5 +1,20 @@
+diff --git a/src/desktop/view/LayerSurface.cpp b/src/desktop/view/LayerSurface.cpp
+index 17b756ce..aea6f52a 100644
+--- a/src/desktop/view/LayerSurface.cpp
++++ b/src/desktop/view/LayerSurface.cpp
+@@ -197,7 +197,9 @@ void CLayerSurface::onMap() {
+ 
+     // if PALLOWNEWTOPOVERFULLSCREEN = true: guard against making top layer elements, like bars, visible ontop of fullscreen
+     // Monitor only recognises a window as FS if it is FSMODE_FULLSCREEN so that's guaranteed here
+-    if ((m_layer >= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY) || (m_layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP && (*PALLOWNEWTOPOVERFULLSCREEN)))
++    // a layer that reserves space is a bar. It stays below the window like the ones mapped before it.
++    if ((m_layer >= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY) ||
++        (m_layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP && (*PALLOWNEWTOPOVERFULLSCREEN) && m_layerSurface->m_current.exclusive <= 0))
+         m_flags |= LAYER_FLAG_ABOVE_FULLSCREEN;
+     else
+         m_flags &= ~LAYER_FLAG_ABOVE_FULLSCREEN;
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
-index 2ba4972..8706367 100644
+index 851dd56a..a5364b00 100644
 --- a/src/output/Monitor.cpp
 +++ b/src/output/Monitor.cpp
 @@ -1780,6 +1780,15 @@ uint32_t CMonitor::isSolitaryBlocked(bool full) {

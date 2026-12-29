@@ -1,3 +1,34 @@
+diff --git a/src/protocols/CommitTiming.cpp b/src/protocols/CommitTiming.cpp
+index 65d90da1..4da3c092 100644
+--- a/src/protocols/CommitTiming.cpp
++++ b/src/protocols/CommitTiming.cpp
+@@ -72,16 +72,24 @@ void CCommitTimerResource::releaseDueStates(const Time::steady_tp& upcomingFlip)
+     if (!m_surface)
+         return;
+ 
+-    std::erase_if(m_pendingTimedStates, [this, &upcomingFlip](const WP<SSurfaceState>& ws) {
++    std::vector<WP<SSurfaceState>> due;
++    std::erase_if(m_pendingTimedStates, [&due, &upcomingFlip](const WP<SSurfaceState>& ws) {
+         if (!ws)
+             return true;
+ 
+         if (!ws->commitTimingTarget.has_value() || *ws->commitTimingTarget > upcomingFlip)
+             return false; // not due yet, keep waiting
+ 
+-        m_surface->m_stateQueue.unlock(ws, LOCK_REASON_TIMER);
++        due.emplace_back(ws);
+         return true;
+     });
++
++    // unlocking can present a torn frame, which calls this function again
++    for (const auto& ws : due) {
++        if (!m_surface)
++            return;
++        m_surface->m_stateQueue.unlock(ws, LOCK_REASON_TIMER);
++    }
+ }
+ 
+ bool CCommitTimerResource::good() {
 diff --git a/src/protocols/types/SurfaceStateQueue.cpp b/src/protocols/types/SurfaceStateQueue.cpp
 index efb3e98e..a475c650 100644
 --- a/src/protocols/types/SurfaceStateQueue.cpp

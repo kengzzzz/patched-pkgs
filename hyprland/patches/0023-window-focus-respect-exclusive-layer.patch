@@ -1,5 +1,51 @@
+diff --git a/src/managers/SeatManager.cpp b/src/managers/SeatManager.cpp
+index 8e916389..4389fcf4 100644
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -261,6 +261,9 @@ void CSeatManager::setKeyboardFocus(SP<CWLSurfaceResource> surf) {
+     m_state.keyboardFocusResource.reset();
+     m_state.keyboardFocus = surf;
+ 
++    if (surf && m_pressedResource && m_pressedResource->client() != surf->client())
++        m_pressedResource.reset();
++
+     if (!surf) {
+         m_events.keyboardFocusChange.emit();
+         return;
+@@ -440,6 +443,9 @@ void CSeatManager::sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_b
+     if (!m_state.pointerFocusResource || (PROTO::data && PROTO::data->dndActive()))
+         return;
+ 
++    if (state_ == WL_POINTER_BUTTON_STATE_PRESSED)
++        m_pressedResource = m_state.pointerFocusResource;
++
+     for (auto const& s : m_seatResources) {
+         if (s->resource->client() != m_state.pointerFocusResource->client())
+             continue;
+@@ -517,6 +523,7 @@ void CSeatManager::sendTouchDown(SP<CWLSurfaceResource> surf, uint32_t timeMs, i
+             continue;
+ 
+         m_state.touchFocusResource = r->resource;
++        m_pressedResource          = r->resource;
+         for (auto const& t : r->resource->m_touches) {
+             if (!t)
+                 continue;
+diff --git a/src/managers/SeatManager.hpp b/src/managers/SeatManager.hpp
+index b7a9e7e7..986e9ee9 100644
+--- a/src/managers/SeatManager.hpp
++++ b/src/managers/SeatManager.hpp
+@@ -160,6 +160,9 @@ class CSeatManager {
+     void          setGrab(SP<CSeatGrab> grab); // nullptr removes
+     SP<CSeatGrab> m_seatGrab;
+ 
++    // the client that got the last button press or touch, until another client gets the keyboard
++    WP<CWLSeatResource> m_pressedResource;
++
+   private:
+     struct SPointerButtonSerial {
+         uint32_t               serial = 0;
 diff --git a/src/managers/input/InputManager.cpp b/src/managers/input/InputManager.cpp
-index b39f439..95bdb45 100644
+index b39f439b..95bdb455 100644
 --- a/src/managers/input/InputManager.cpp
 +++ b/src/managers/input/InputManager.cpp
 @@ -685,7 +685,8 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
@@ -12,3 +58,31 @@ index b39f439..95bdb45 100644
                          Desktop::focusState()->rawSurfaceFocus(foundSurface, pFoundWindow);
                  }
              }
+diff --git a/src/protocols/XDGShell.cpp b/src/protocols/XDGShell.cpp
+index 22371d7e..b1989682 100644
+--- a/src/protocols/XDGShell.cpp
++++ b/src/protocols/XDGShell.cpp
+@@ -5,6 +5,7 @@
+ #include "../helpers/string/StringUtils.hpp"
+ #include "../managers/SeatManager.hpp"
+ #include "../managers/eventLoop/EventLoopManager.hpp"
++#include "../managers/input/InputManager.hpp"
+ #include "../output/Monitor.hpp"
+ #include "core/Seat.hpp"
+ #include "core/Compositor.hpp"
+@@ -82,6 +83,15 @@ CXDGPopupResource::CXDGPopupResource(SP<CXdgPopup> resource_, SP<CXDGSurfaceReso
+ 
+     m_resource->setGrab([this](CXdgPopup* r, wl_resource* seat, uint32_t serial) {
+         LOG(Log::DEBUG, "xdg_popup {:x} requests grab", (uintptr_t)this);
++
++        // A grab takes the keyboard. Beside an exclusive layer, only a menu the user opened may do that.
++        const auto& FOCUS   = g_pSeatManager->m_state.keyboardFocus;
++        const auto& PRESSED = g_pSeatManager->m_pressedResource;
++        if (!g_pInputManager->m_exclusiveKeyboardLSes.empty() && !(FOCUS && FOCUS->client() == r->client()) && !(PRESSED && PRESSED->client() == r->client())) {
++            LOG(Log::DEBUG, "Ignoring a grab without a click beside an exclusive layer");
++            return;
++        }
++
+         PROTO::xdgShell->addOrStartGrab(m_self.lock());
+     });
+ 

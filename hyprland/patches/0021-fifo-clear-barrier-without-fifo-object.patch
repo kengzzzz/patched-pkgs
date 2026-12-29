@@ -1,5 +1,5 @@
 diff --git a/src/protocols/Fifo.cpp b/src/protocols/Fifo.cpp
-index dfda0efc8..7cba35654 100644
+index dfda0efc..0caa99c3 100644
 --- a/src/protocols/Fifo.cpp
 +++ b/src/protocols/Fifo.cpp
 @@ -124,11 +124,6 @@ bool CFifoResource::good() {
@@ -23,10 +23,13 @@ index dfda0efc8..7cba35654 100644
          LOG(Log::DEBUG, "New fifo at {:x} for surface {:x}", (uintptr_t)RESOURCE.get(), (uintptr_t)surf.get());
      });
  }
-@@ -238,25 +235,31 @@ void CFifoProtocol::onMonitorPresent(PHLMONITOR m) {
-     if (m->m_tearingState.activelyTearing)
-         return; // fifo isnt locked on tearing.
+@@ -235,28 +232,31 @@ void CFifoProtocol::destroyResource(CFifoResource* res) {
+ }
  
+ void CFifoProtocol::onMonitorPresent(PHLMONITOR m) {
+-    if (m->m_tearingState.activelyTearing)
+-        return; // fifo isnt locked on tearing.
+-
 -    for (const auto& fifo : m_fifos) {
 -        if (!fifo->m_surface)
 +    const auto PRESENTED = [](const auto& surface) {
@@ -66,7 +69,7 @@ index dfda0efc8..7cba35654 100644
              }
          }
 diff --git a/src/protocols/Fifo.hpp b/src/protocols/Fifo.hpp
-index cc0afd912..bc09bd58d 100644
+index cc0afd91..bc09bd58 100644
 --- a/src/protocols/Fifo.hpp
 +++ b/src/protocols/Fifo.hpp
 @@ -25,7 +25,6 @@ class CFifoResource {

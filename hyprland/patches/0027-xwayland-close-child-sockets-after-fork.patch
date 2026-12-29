@@ -1,5 +1,5 @@
 diff --git a/src/desktop/view/window/X11Backend.cpp b/src/desktop/view/window/X11Backend.cpp
-index 2dcbf18..8a98928 100644
+index 2dcbf18c..8a98928e 100644
 --- a/src/desktop/view/window/X11Backend.cpp
 +++ b/src/desktop/view/window/X11Backend.cpp
 @@ -41,8 +41,8 @@ static bool hasAtom(const SP<CXWaylandSurface>& surface, uint32_t atom) {
@@ -43,7 +43,7 @@ index 2dcbf18..8a98928 100644
  
          FLOATING_ATOM         = true;
 diff --git a/src/xwayland/Server.cpp b/src/xwayland/Server.cpp
-index 263cff1..c25502b 100644
+index 263cff1a..c25502b4 100644
 --- a/src/xwayland/Server.cpp
 +++ b/src/xwayland/Server.cpp
 @@ -271,6 +271,11 @@ void CXWaylandServer::die() {
@@ -70,27 +70,21 @@ index 263cff1..c25502b 100644
  }
  
 diff --git a/src/xwayland/XWM.cpp b/src/xwayland/XWM.cpp
-index 9f081e5..67de50d 100644
+index 9f081e5a..64570dde 100644
 --- a/src/xwayland/XWM.cpp
 +++ b/src/xwayland/XWM.cpp
-@@ -876,6 +876,16 @@ int CXWM::onEvent(int fd, uint32_t mask) {
+@@ -876,6 +876,10 @@ int CXWM::onEvent(int fd, uint32_t mask) {
          LOG(Log::CRIT, "XWayland has yeeten the xwm off?!");
          // Attempt to create fresh instance
          g_pEventLoopManager->doLater([]() {
 +            if (!g_pXWayland || !g_pXWayland->m_wm)
 +                return;
 +
-+            // The Wayland side of XWayland may still be alive here. A window has to unmap before it is destroyed.
-+            const auto MAPPED = g_pXWayland->m_wm->m_mappedSurfaces;
-+            for (auto const& surface : MAPPED) {
-+                if (surface)
-+                    surface->unmap();
-+            }
-+
++            g_pXWayland->m_wm->unmapSurfaces();
              g_pXWayland->m_wm.reset();
              g_pXWayland->m_server.reset();
              g_pXWayland = makeUnique<CXWayland>(true);
-@@ -1020,7 +1030,8 @@ void CXWM::getRenderFormat() {
+@@ -1020,7 +1024,8 @@ void CXWM::getRenderFormat() {
      m_renderFormatID = format->id;
  }
  
@@ -100,7 +94,7 @@ index 9f081e5..67de50d 100644
  
      if (m_connection->hasError()) {
          LOG(Log::ERR, "[xwm] Couldn't start, error {}", m_connection->hasError());
-@@ -1038,7 +1049,7 @@ CXWM::CXWM() : m_connection(makeUnique<CXCBConnection>(g_pXWayland->m_server->m_
+@@ -1038,7 +1043,7 @@ CXWM::CXWM() : m_connection(makeUnique<CXCBConnection>(g_pXWayland->m_server->m_
      xcb_screen_iterator_t screen_iterator = xcb_setup_roots_iterator(xcb_get_setup(getConnection()));
      m_screen                              = screen_iterator.data;
  
@@ -109,11 +103,35 @@ index 9f081e5..67de50d 100644
  
      gatherResources();
      getVisual();
+@@ -1089,6 +1094,15 @@ CXWM::~CXWM() {
+     }
+ }
+ 
++void CXWM::unmapSurfaces() {
++    // The Wayland side of XWayland may still be alive here. A window has to unmap before it is destroyed.
++    const auto MAPPED = m_mappedSurfaces;
++    for (auto const& surface : MAPPED) {
++        if (surface)
++            surface->unmap();
++    }
++}
++
+ void CXWM::setActiveWindow(xcb_window_t window) {
+     xcb_change_property(getConnection(), XCB_PROP_MODE_REPLACE, m_screen->root, HYPRATOMS["_NET_ACTIVE_WINDOW"], HYPRATOMS["WINDOW"], 32, 1, &window);
+ }
 diff --git a/src/xwayland/XWM.hpp b/src/xwayland/XWM.hpp
-index 83c9185..1701fb5 100644
+index 83c9185c..8e6c15dd 100644
 --- a/src/xwayland/XWM.hpp
 +++ b/src/xwayland/XWM.hpp
-@@ -199,7 +199,7 @@ class CXWM {
+@@ -119,6 +119,7 @@ class CXWM {
+     SP<CX11DataDevice> getDataDevice();
+     SP<IDataOffer>     createX11DataOffer(SP<CWLSurfaceResource> surf, SP<IDataSource> source);
+     void               updateWorkArea(int x, int y, int w, int h);
++    void               unmapSurfaces();
+ 
+   private:
+     void                 setCursor(unsigned char* pixData, uint32_t stride, const Vector2D& size, const Vector2D& hotspot);
+@@ -199,7 +200,7 @@ class CXWM {
      xcb_colormap_t                            m_colormap;
      uint32_t                                  m_cursorXID = 0;
  
@@ -122,3 +140,21 @@ index 83c9185..1701fb5 100644
  
      std::vector<WP<CXWaylandSurfaceResource>> m_shellResources;
      std::vector<SP<CXWaylandSurface>>         m_surfaces;
+diff --git a/src/xwayland/XWayland.cpp b/src/xwayland/XWayland.cpp
+index b62ae7fb..1cd49d4e 100644
+--- a/src/xwayland/XWayland.cpp
++++ b/src/xwayland/XWayland.cpp
+@@ -13,6 +13,13 @@ CXWayland::CXWayland(const bool wantsEnabled) {
+                 continue;
+             w->sendClose();
+         }
++
++        // The windows use g_pXWayland while they go, so the old instance can't wait for the new one to replace it.
++        if (g_pXWayland && g_pXWayland->m_wm) {
++            g_pXWayland->m_wm->unmapSurfaces();
++            g_pXWayland->m_wm.reset();
++        }
++
+         unsetenv("DISPLAY");
+         m_enabled = false;
+         return;

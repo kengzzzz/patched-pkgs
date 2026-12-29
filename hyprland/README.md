@@ -1,6 +1,6 @@
 # hyprland
 
-Hyprland 0.57.2 with twenty-seven patches. Numbers carry over from earlier
+Hyprland 0.57.2 with thirty patches. Numbers carry over from earlier
 releases. 0002 was dropped because 0.57.0 includes upstream PR
 [#16572](https://github.com/hyprwm/Hyprland/pull/16572). 0015 was dropped
 because 0.57.2 includes upstream PR
@@ -93,7 +93,13 @@ the refresh rate.
 The patch marks the monitor busy after a torn scanout commit and holds a torn
 frame until a pending flip completes. It needs aquamarine 0001.
 
-Drop it when upstream holds torn commits until the previous flip completes.
+A torn commit reports its frame as shown before it returns, and that can let
+the game's next frame in. The monitor is therefore marked busy before the
+commit, in direct scanout and when composited. Otherwise that frame was lost.
+0021 needs this.
+
+Drop it when upstream holds torn commits until the previous flip completes and
+marks the monitor busy before the commit.
 
 ## 0008: tag presentation feedback with its commit
 
@@ -110,8 +116,9 @@ Since 0.57.0 top layers no longer block the solitary state, so Hyprland
 scanned out the window and hid the layer.
 
 The patch lets a mapped top layer that is allowed above the window block
-solitary again. It stops blocking as soon as it unmaps. Hidden top layers such
-as a bar still don't block.
+solitary again. It stops blocking as soon as it unmaps. A bar that was there
+before the window went fullscreen is hidden and doesn't block. A top layer that
+reserves space, such as a bar that starts during fullscreen, stays hidden too.
 
 Drop it when upstream checks top layers in `CMonitor::isSolitaryBlocked`.
 
@@ -153,11 +160,13 @@ in HDR. When HDR is turned on while an 8 bit window is scanned out, the first
 or second composited frame goes back to 10 bit. An 8 bit window that is scanned
 out in HDR still switches the format at every OSD.
 
-It also fixes three bugs on the same path:
+It also fixes four bugs on the same path:
 
 - The first composited frame after a format change was blank.
 - A screenshot taken while the output used AB24 failed.
 - A monitor rule applied during scanout was undone when scanout ended.
+- When a window closed while the display was off and another one was scanned out
+  next, the first window's format stayed on the desktop.
 
 Drop it when upstream keeps the scanout format while a fullscreen window is
 briefly composited.
@@ -210,7 +219,15 @@ cursor hit this.
 The patch makes a nested call return at once. The outer pass still applies
 whatever the nested call unlocked.
 
-Drop it when upstream guards `tryProcess` against nested calls.
+Commits with a `wp_commit_timer_v1` time had a similar problem. Releasing one
+can show a torn frame, and that releases more commits from the same list while
+Hyprland still goes through it. With a second commit that also waited for a
+fence or a fifo barrier, Hyprland crashed. The patch takes the due commits off
+the list first and then releases them.
+
+Drop it when upstream guards `tryProcess` against nested calls and
+`CCommitTimerResource::releaseDueStates` no longer releases commits while it
+goes through its list.
 
 ## 0017: no new session lock while the lock program runs
 
@@ -285,8 +302,12 @@ shown unless the client made a new object.
 The patch ends the wait for every surface that had a fifo object, so the wait
 lasts one frame as the protocol says.
 
+This now includes torn frames, which Hyprland ignored. A game that turned vsync
+off with several frames waiting froze until something else drew on that monitor.
+This part needs 0007 and 0016.
+
 Drop it when upstream's `CFifoProtocol::onMonitorPresent` no longer goes
-through the fifo objects.
+through the fifo objects and no longer returns early while tearing.
 
 ## 0022: don't stretch a layer that waits for its larger buffer
 
@@ -318,11 +339,18 @@ The patch refuses that window like the others. Hyprland's own dialogs still
 get the keyboard. After an unlock the layer has to ask for the keyboard again.
 Until then no window gets the keys.
 
-A window's own menu can still be opened beside the layer. It has the keyboard
-while it is open, and 0024 gives the keyboard back when it closes.
+A menu could take the keyboard as well. Any program could open one beside the
+layer without a click and without showing it, also from a sandbox, and read what
+was typed into the prompt. A menu now gets the keyboard only when its program
+already has it or got the last click or touch. Other menus open without the
+keyboard. 0024 gives the keyboard back when the menu closes.
+
+After a click in a program beside the prompt, that program can still take the
+keyboard with a menu. A menu opened with a tablet pen has no keyboard.
 
 Drop it when `CInputManager::mouseMoveUnified` checks
-`m_exclusiveKeyboardLSes` before it calls `rawSurfaceFocus` for a window.
+`m_exclusiveKeyboardLSes` before it calls `rawSurfaceFocus` for a window, and
+upstream refuses popup grabs without a click beside an exclusive layer.
 
 ## 0024: give the keyboard back to an exclusive layer after a menu
 
@@ -335,13 +363,17 @@ The patch gives the keyboard back to the layer when the menu closes. It waits
 pressed in that time goes to the layer. With several exclusive layers, the one
 that had the keyboard gets it back. Without an exclusive layer nothing changes.
 
+The same happens when an exclusive layer such as a launcher closes above another
+one. The layer below got no keys until it asked for the keyboard again.
+
 An on-demand layer under the pointer still gets the keyboard when the menu
 closes, because Hyprland then refocuses what is under the pointer. If an app
 needs more than 50 ms for its next menu, the exclusive layer has the keyboard in
-between.
+between, and with 0023 that menu can open without it.
 
 Drop it when `CSeatManager::setGrab` gives the keyboard back to an exclusive
-layer when a grab ends.
+layer when a grab ends, and `CLayerSurface::onUnmap` does so when a layer
+closes.
 
 ## 0025: hide the desktop while a new lock takes over
 
@@ -389,6 +421,10 @@ an Xwayland that dies while it starts can't crash the cursor code. Window types
 are read with the numbers of the new Xwayland, so X11 dialogs, utility windows
 and splash screens still float after a restart.
 
+A config reload that turned `xwayland:enabled` off with two or more X11 windows
+open crashed Hyprland. The patch closes the windows before it removes the
+window manager they use.
+
 Upstream already closes the copies after the fork, but has none of the other
 parts. When a release includes that change, remove only the two resets in
 `CXWaylandServer::start` from the patch and keep the rest.
@@ -423,6 +459,42 @@ An older frame can show for one refresh when the display turns on.
 
 Drop it when upstream's `CMonitorState::ensureBufferPresent` replaces a
 destroyed buffer and `CMonitor::isDSBlocked` refuses one.
+
+## 0030: keep a screen capture running when a fullscreen game pauses
+
+Hyprland copies frames for a capture only when it composites, so a capture has
+to stop direct scanout. When the game drew nothing for half a second, for
+example while loading, Hyprland no longer counted the capture. The game went
+back to scanout and the recording or screen share stood still until an OSD or a
+workspace switch.
+
+The patch stops scanout for every capture frame that is waiting. It is upstream
+commit
+[b1543e40](https://github.com/hyprwm/Hyprland/commit/b1543e40da9a0b702945fc23f9d1bcb8f6a184d9).
+
+Drop it when a release includes that commit.
+
+## 0031: capture a tearing game that draws nothing
+
+While a window tears, Hyprland draws only when the window commits. A screenshot
+of a game that was loading, paused or hung waited until the game drew again.
+
+The patch draws one frame for the capture.
+
+Drop it when upstream draws a frame for a new capture on a tearing monitor.
+
+## 0032: keep other programs from posing as the X server
+
+X11 programs try the abstract socket `@/tmp/.X11-unix/X0` before the socket
+file. Hyprland uses only the file by default and left the abstract name free.
+Any local program could take that name, also a sandboxed one with network
+access, and X11 programs then connected to it.
+
+The patch holds the name without answering on it, so X11 programs go on to the
+file. It is upstream commit
+[f51bba8c](https://github.com/hyprwm/Hyprland/commit/f51bba8c1faf657b288844c684bfb8a313c94f70).
+
+Drop it when a release includes that commit.
 
 ## Diagnostics
 
