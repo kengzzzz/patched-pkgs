@@ -43,10 +43,12 @@ for pkg in "$@"; do
         name=$(sed -n 's/^pkgname = //p' <<<"$info")
         version=$(sed -n 's/^pkgver = //p' <<<"$info")
         if repo=$(repo_version "$name"); then
-            [[ ${version%-*} == "${repo%-*}" ]] \
-                || problem "$name is $version, the repositories have $repo"
-            (($(vercmp "$repo" "$version") <= 0)) \
-                || problem "the repositories have $name $repo, which replaces $version on update"
+            if (($(vercmp "$repo" "$version") > 0)); then
+                problem "the repositories have $name $repo, which replaces $version on update"
+            elif [[ ${version%-*} != "${repo%-*}" ]]; then
+                printf '%s: note: %s %s is ahead of the repositories, which have %s\n' \
+                    "$pkg" "$name" "$version" "$repo"
+            fi
         fi
         mapfile -t deps < <(sed -n 's/^depend = //p' <<<"$info")
         for dep in "${deps[@]}"; do
@@ -54,7 +56,7 @@ for pkg in "$@"; do
                 || problem "$name needs $dep, which the repositories do not provide"
         done
     done
-    ((bad)) || printf '%s %s-%s matches the repositories\n' "$pkg" "$PKGVER" "$PKGREL"
+    ((bad)) || printf '%s %s-%s fits the repositories\n' "$pkg" "$PKGVER" "$PKGREL"
 done
 
 if ((status)); then

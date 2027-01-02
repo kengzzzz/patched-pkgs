@@ -72,8 +72,9 @@ it.
 
 `.github/workflows/drift.yml` runs daily. It fails when a release no longer
 fits the CachyOS znver4 and Arch repositories. Update `package.env`, bump
-`PKGREL` and push. When CachyOS only lags behind Arch, wait for it. GitHub
-turns the schedule off after 60 days without a commit.
+`PKGREL` and push. When CachyOS only lags behind Arch, wait for it. A release
+newer than the repositories passes with a note. GitHub turns the schedule off
+after 60 days without a commit.
 
 ## Install
 
